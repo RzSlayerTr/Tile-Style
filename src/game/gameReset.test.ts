@@ -23,6 +23,9 @@ import { deriveUnlockedKenneyAssets, getStarterKitAssetIds } from './freePlaceme
 import { executeFullGameReset } from './gameReset';
 import { getT } from './i18n';
 import { loadProgress, saveProgress } from './storage';
+import { FURNITURE_ASSET_CATALOG } from './kenneyCatalog';
+import { FURNITURE_PREFERENCES_KEY } from './furniturePreferences';
+import { ROOM_TEMPLATES_KEY } from './roomTemplates';
 
 const MAIN_STORAGE_KEY = 'tile_and_style_progress_v1';
 
@@ -101,6 +104,8 @@ test('executeFullGameReset clears both main progress and Free Design layouts, pr
 
   const env = createMockStorage({
     [MAIN_STORAGE_KEY]: JSON.stringify(initialMain),
+    [FURNITURE_PREFERENCES_KEY]: '{"favorites":["chair"],"recent":[]}',
+    [ROOM_TEMPLATES_KEY]: '[]',
     unrelated_user_key: 'keep-me-intact',
   });
 
@@ -134,6 +139,8 @@ test('executeFullGameReset clears both main progress and Free Design layouts, pr
   // Both storage keys are removed; unrelated keys remain untouched
   assert.equal(env.store.has(MAIN_STORAGE_KEY), false);
   assert.equal(env.store.has(FREE_LAYOUTS_STORAGE_KEY), false);
+  assert.equal(env.store.has(FURNITURE_PREFERENCES_KEY), false);
+  assert.equal(env.store.has(ROOM_TEMPLATES_KEY), false);
   assert.equal(env.store.get('unrelated_user_key'), 'keep-me-intact');
 
   // Re-deriving ownership & room access from fresh progress reverts strictly to 12 starter items & locked House 2
@@ -202,7 +209,8 @@ test('executeFullGameReset aborts safely on Free Layouts error and rolls back if
 
   // Case 2: Main progress removal fails after Free Layouts removed -> Free Layouts rolls back cleanly
   const envFailMain = createMockStorage(
-    { [FREE_LAYOUTS_STORAGE_KEY]: savedFree, [MAIN_STORAGE_KEY]: savedMain },
+    { [FREE_LAYOUTS_STORAGE_KEY]: savedFree, [MAIN_STORAGE_KEY]: savedMain,
+      [ROOM_TEMPLATES_KEY]: '[]', [FURNITURE_PREFERENCES_KEY]: '{}' },
     { failRemoveKeys: new Set([MAIN_STORAGE_KEY]) }
   );
   const res2 = executeFullGameReset({ preserveLanguage: 'en', storage: envFailMain.adapter });
@@ -212,6 +220,8 @@ test('executeFullGameReset aborts safely on Free Layouts error and rolls back if
     assert.equal(res2.rolledBackFreeLayouts, true);
   }
   assert.equal(envFailMain.store.get(MAIN_STORAGE_KEY), savedMain);
+  assert.equal(envFailMain.store.get(ROOM_TEMPLATES_KEY), '[]');
+  assert.equal(envFailMain.store.get(FURNITURE_PREFERENCES_KEY), '{}');
   assert.equal(envFailMain.store.get(FREE_LAYOUTS_STORAGE_KEY), savedFree);
 
   // Case 3: Null storage fails safely instead of faking success
@@ -250,9 +260,9 @@ test('UI regression invariants: localization error string, inventory filters, gr
     { category: 'all', layer: 'all', ownership: 'placed', search: '' },
     starterIds
   );
-  assert.equal(allEntries.length, 120);
+  assert.equal(allEntries.length, FURNITURE_ASSET_CATALOG.length);
   assert.equal(unlockedEntries.length, 12);
-  assert.equal(lockedEntries.length, 108);
+  assert.equal(lockedEntries.length, FURNITURE_ASSET_CATALOG.length - 12);
   assert.ok(placedEntries.length >= 10);
 
   // Rotating an existing item in starter living room succeeds and persists direction update

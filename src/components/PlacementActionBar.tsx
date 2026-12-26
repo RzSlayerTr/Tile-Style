@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Lock, Move, Package, RotateCcw, RotateCw, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Copy, Lock, Move, Package, RotateCcw, RotateCw, Trash2, X } from 'lucide-react';
 import type { CalibrationTier } from '../game/freePlacementCalibration';
 import { LAYER_LABELS } from '../game/freePlacementEditor';
 import type {
@@ -84,6 +84,8 @@ export interface PlacementActionBarProps {
   showDebugInfo: boolean;
   onRotateCCW: () => void;
   onRotateCW: () => void;
+  onDuplicate: () => void;
+  onAdjustWallHeight: (delta: number) => void;
   onRemove: () => void;
   onDeselect: () => void;
   onCancelPlacement: () => void;
@@ -101,6 +103,8 @@ export const PlacementActionBar: React.FC<PlacementActionBarProps> = ({
   showDebugInfo,
   onRotateCCW,
   onRotateCW,
+  onDuplicate,
+  onAdjustWallHeight,
   onRemove,
   onDeselect,
   onCancelPlacement,
@@ -147,7 +151,7 @@ export const PlacementActionBar: React.FC<PlacementActionBarProps> = ({
 
   const displayName = selectedAsset.name[lang];
   const tierNote =
-    selectedCalibrationTier === 'provisional'
+    showDebugInfo && selectedCalibrationTier === 'provisional'
       ? 'Provisional'
       : showDebugInfo && selectedCalibrationTier === 'partial'
         ? 'Partial'
@@ -224,8 +228,21 @@ export const PlacementActionBar: React.FC<PlacementActionBarProps> = ({
         </div>
       </div>
 
-      <div className="flex items-center justify-end gap-1.5">
-        <button
+      <div className="flex flex-wrap items-center justify-end gap-1.5">
+        {selectedAsset.layer === 'wall' && ([-0.2, 0.2] as const).map((delta) => (
+          <button key={delta} type="button" onClick={() => onAdjustWallHeight(delta)}
+            aria-label={delta > 0 ? (lang === 'tr' ? 'Yukarı taşı' : 'Move up') : (lang === 'tr' ? 'Aşağı taşı' : 'Move down')}
+            className="flex min-h-[42px] w-[42px] items-center justify-center rounded-xl border border-[#bfa786] bg-[#fffdf8]">
+            {delta > 0 ? <ArrowUp className="h-4 w-4" /> : <ArrowDown className="h-4 w-4" />}
+          </button>
+        ))}
+        <button type="button" onClick={onDuplicate} disabled={isGrandfatheredLocked}
+          aria-label={lang === 'tr' ? 'Yeni kopya yerleştir' : 'Place another copy'}
+          title={lang === 'tr' ? 'Yeni kopya yerleştir' : 'Place another copy'}
+          className="flex min-h-[42px] w-[42px] items-center justify-center rounded-xl border border-[#bfa786] bg-[#fffdf8] disabled:opacity-40">
+          <Copy className="h-4 w-4" aria-hidden="true" />
+        </button>
+        {selectedAsset.layer !== 'wall' && <><button
           type="button"
           onClick={onRotateCCW}
           aria-label={
@@ -251,7 +268,7 @@ export const PlacementActionBar: React.FC<PlacementActionBarProps> = ({
         >
           <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
           <span>{lang === 'tr' ? 'Sağa' : 'Right'}</span>
-        </button>
+        </button></>}
 
         <button
           type="button"

@@ -129,9 +129,9 @@ import {
   detectProgressionUnlockTransition,
 } from './game/freePlacementNotifications';
 import { createFreeHomeLayout, getAvailableFreeHomeMappings, getFreeHomeRooms, legacyHomeRoomId, resolveFreeHomeRoom } from './game/freeHomeRooms';
-import { KENNEY_CATALOG } from './game/kenneyCatalog';
+import { FURNITURE_ASSET_CATALOG } from './game/kenneyCatalog';
 import {
-  deriveUnlockedKenneyAssets,
+  deriveUnlockedFurnitureIds,
   type NewlyUnlockedFurnitureItem,
 } from './game/freePlacementUnlocks';
 import { executeFullGameReset } from './game/gameReset';
@@ -488,7 +488,7 @@ export default function App() {
   const unlockNoticeCounterRef = useRef<number>(1);
   const prevProgressForUnlockRef = useRef<PersistedProgress | null>(null);
   const notifiedFurnitureIdsRef = useRef<Set<string>>(
-    new Set(deriveUnlockedKenneyAssets(initialProgress).unlockedIds)
+    new Set(deriveUnlockedFurnitureIds(initialProgress))
   );
   const notifiedFreeRoomIdsRef = useRef<Set<string>>(
     new Set(
@@ -2088,7 +2088,7 @@ export default function App() {
     }
     setPendingUnlockNotice(null);
     prevProgressForUnlockRef.current = fresh;
-    notifiedFurnitureIdsRef.current = new Set(deriveUnlockedKenneyAssets(fresh).unlockedIds);
+      notifiedFurnitureIdsRef.current = new Set(deriveUnlockedFurnitureIds(fresh));
     notifiedFreeRoomIdsRef.current = new Set(
       getAvailableFreeHomeMappings(fresh)
         .map((m) => m.freeRoomId)
@@ -2392,7 +2392,7 @@ export default function App() {
 
   const freeHomeRooms = useMemo(() => getFreeHomeRooms(progress, lang), [progress, lang]);
   const freeDesignUnlockedIds = useMemo(
-    () => deriveUnlockedKenneyAssets(progress).unlockedIds,
+    () => deriveUnlockedFurnitureIds(progress),
     [progress]
   );
   const freeDesignUnlockNotice = useMemo(
@@ -2454,7 +2454,7 @@ export default function App() {
             currentHouseName={currentHouse.name[lang]}
             currentRoomName={ROOMS.find((room) => room.id === activeRoomId)?.name[lang] ?? currentHouse.name[lang]}
             unlockedFurnitureCount={freeDesignUnlockedIds.size}
-            totalFurnitureCount={KENNEY_CATALOG.length}
+            totalFurnitureCount={FURNITURE_ASSET_CATALOG.length}
             currentLevelNumber={activeModeProgress.currentLevel}
             endlessBestScore={progress.endlessBestScore}
             endlessRunCount={progress.endlessRunCount}

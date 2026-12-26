@@ -56,7 +56,7 @@ import type {
   RoomLayoutState,
 } from './freePlacementTypes';
 import type { Language } from './types';
-import { KENNEY_CATALOG, getKenneyAssetById } from './kenneyCatalog';
+import { FURNITURE_ASSET_CATALOG, getKenneyAssetById } from './kenneyCatalog';
 
 // ---------------------------------------------------------------------------
 // Constants & Labels
@@ -106,7 +106,7 @@ export const CATEGORY_LABELS: Readonly<Record<AssetCategory, string>> = {
   kitchen: 'Kitchen',
   bathroom: 'Bathroom',
   laundry: 'Laundry',
-  tabletop_accessories: 'Tabletop & Tech',
+  tabletop_accessories: 'Electronics & Accessories',
 };
 
 export const LAYER_ORDER: readonly PlacementLayer[] = [
@@ -180,10 +180,21 @@ export function createEmptyEditorRoom(
 export type OwnershipFilter = 'all' | 'unlocked' | 'locked' | 'placed';
 
 export interface InventoryFilterOptions {
-  category?: 'all' | AssetCategory;
+  category?: 'all' | 'media' | AssetCategory;
+  roomTag?: string;
   layer?: 'all' | PlacementLayer;
   ownership?: OwnershipFilter;
   search?: string;
+}
+
+/** Fold Turkish accents and common TV spellings for bilingual search. */
+export function normalizeFurnitureSearch(value: string): string {
+  return value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/ı/g, 'i').replace(/televizyon|television/g, 'tv');
+}
+
+export function isMediaFurniture(id: string): boolean {
+  return /television|\btv|tv$|computerscreen|monitor/i.test(id);
 }
 
 export interface InventoryEntrySummary {
@@ -299,7 +310,35 @@ export interface HitTestableRenderEntry {
 // ---------------------------------------------------------------------------
 
 /** Translate a spatial engine `ValidationIssue` into clear player-facing copy. */
-export function describeValidationIssue(issue: ValidationIssue): string {
+export function describeValidationIssue(issue: ValidationIssue, lang: Language = 'en'): string {
+  if (lang === 'tr') {
+    const labels: Record<ValidationIssue['reason'], string> = {
+      OUT_OF_BOUNDS: 'Oda sınırlarının dışında',
+      COLLISION_FLOOR: 'Başka bir mobilyayla çakışıyor',
+      COLLISION_RUG: 'Başka bir halıyla çakışıyor',
+      COLLISION_WALL: 'Başka bir duvar eşyasıyla çakışıyor',
+      COLLISION_CEILING: 'Başka bir tavan eşyasıyla çakışıyor',
+      COLLISION_TABLETOP: 'Başka bir masaüstü eşyasıyla çakışıyor',
+      IN_EXCLUSION_ZONE: 'Kapı veya açıklık nedeniyle yerleştirilemiyor',
+      NOT_ON_WALL: 'Arka duvara yerleştirilmeli',
+      WALL_HEIGHT_EXCEEDED: 'Duvar yüksekliği sınırını aşıyor',
+      MISSING_TABLETOP_PARENT: 'Masa, sehpa veya dolap üzerine yerleştir',
+      PARENT_NOT_FOUND: 'Destek yüzeyi bulunamadı',
+      PARENT_NOT_TABLETOP_SUPPORT: 'Bu eşya masaüstü eşyalarını taşıyamaz',
+      PARENT_IS_TABLETOP_CHILD: 'Masaüstü eşyalarının üzerine yerleştirilemez',
+      TABLETOP_OUT_OF_PARENT_BOUNDS: 'Destek yüzeyinin dışına taşıyor',
+      INVALID_DIRECTION: 'Bu yönde yerleştirilemiyor',
+      UNKNOWN_ASSET: 'Bilinmeyen mobilya',
+      INVALID_LAYER: 'Desteklenmeyen yerleşim yüzeyi',
+      INVALID_COORDINATE: 'Geçersiz yerleşim konumu',
+      DUPLICATE_INSTANCE_ID: 'Yinelenen eşya kimliği',
+      INVALID_ROOM_DIMENSIONS: 'Geçersiz oda boyutları',
+      UNEXPECTED_PARENT_FOR_LAYER: 'Bu eşya başka bir eşyaya bağlanamaz',
+      PARENT_SELF_REFERENCE: 'Geçersiz eşya bağlantısı',
+      CYCLE_IN_PARENT_CHAIN: 'Geçersiz eşya bağlantısı',
+    };
+    return labels[issue.reason];
+  }
   switch (issue.reason) {
     case 'OUT_OF_BOUNDS':
       return 'Outside room boundaries';
@@ -351,12 +390,13 @@ export function describeValidationIssue(issue: ValidationIssue): string {
 
 export function summarizeValidationErrors(
   errors: readonly ValidationIssue[],
-  fallback = 'Cannot place here'
+  fallback?: string,
+  lang: Language = 'en'
 ): string {
-  if (errors.length === 0) return fallback;
+  if (errors.length === 0) return fallback ?? (lang === 'tr' ? 'Buraya yerleştirilemiyor' : 'Cannot place here');
   const unique: string[] = [];
   for (const err of errors) {
-    const label = describeValidationIssue(err);
+    const label = describeValidationIssue(err, lang);
     if (!unique.includes(label)) unique.push(label);
   }
   return unique.slice(0, 2).join(' · ');
@@ -445,12 +485,12 @@ export function canPlaceNewAsset(
 
 /** Count unlocked vs. total Kenney catalog families cleanly without duplicating catalog IDs. */
 export function getOwnershipStats(unlockedAssetIds?: ReadonlySet<string>): OwnershipStats {
-  const totalCount = KENNEY_CATALOG.length;
+  const totalCount = FURNITURE_ASSET_CATALOG.length;
   if (!unlockedAssetIds) {
     return { unlockedCount: totalCount, totalCount };
   }
   let unlockedCount = 0;
-  for (const asset of KENNEY_CATALOG) {
+  for (const asset of FURNITURE_ASSET_CATALOG) {
     if (unlockedAssetIds.has(asset.id)) unlockedCount += 1;
   }
   return { unlockedCount, totalCount };
@@ -474,27 +514,27 @@ export function getInventoryEntries(
   const categoryFilter = filters?.category ?? 'all';
   const layerFilter = filters?.layer ?? 'all';
   const ownershipFilter = filters?.ownership ?? 'all';
-  const query = (filters?.search ?? '').trim().toLowerCase();
+  const query = normalizeFurnitureSearch(filters?.search ?? '');
 
   const entries: InventoryEntrySummary[] = [];
-  for (const asset of KENNEY_CATALOG) {
+  for (const asset of FURNITURE_ASSET_CATALOG) {
     const placedCount = placedCounts.get(asset.id) ?? 0;
     const unlocked = isAssetUnlocked(asset.id, unlockedAssetIds);
     const unlockEntry = getFurnitureUnlockEntry(asset.id);
 
-    if (categoryFilter !== 'all' && asset.category !== categoryFilter) continue;
+    if (categoryFilter === 'media' && !isMediaFurniture(asset.id)) continue;
+    if (categoryFilter !== 'all' && categoryFilter !== 'media' && asset.category !== categoryFilter) continue;
+    if (filters?.roomTag && !asset.roomTags.includes(filters.roomTag)) continue;
     if (layerFilter !== 'all' && asset.layer !== layerFilter) continue;
     if (ownershipFilter === 'unlocked' && !unlocked) continue;
     if (ownershipFilter === 'locked' && unlocked) continue;
     if (ownershipFilter === 'placed' && placedCount === 0) continue;
     if (
       query &&
-      !asset.name.en.toLowerCase().includes(query) &&
-      !asset.name.tr.toLowerCase().includes(query) &&
-      !asset.id.toLowerCase().includes(query) &&
-      !LAYER_LABELS[asset.layer].toLowerCase().includes(query) &&
-      !(unlockEntry?.unlockHint.en.toLowerCase().includes(query) ?? false) &&
-      !(unlockEntry?.unlockHint.tr.toLowerCase().includes(query) ?? false)
+      ![asset.name.en, asset.name.tr, asset.id, LAYER_LABELS[asset.layer],
+        ...(isMediaFurniture(asset.id) ? ['elektronik electronics medya media'] : []),
+        unlockEntry?.unlockHint.en ?? '', unlockEntry?.unlockHint.tr ?? '']
+        .some((text) => normalizeFurnitureSearch(text).includes(query))
     ) {
       continue;
     }
@@ -521,7 +561,7 @@ export function getInventoryCategoryCounts(): Readonly<Record<AssetCategory, num
     AssetCategory,
     number
   >;
-  for (const asset of KENNEY_CATALOG) {
+  for (const asset of FURNITURE_ASSET_CATALOG) {
     counts[asset.category] = (counts[asset.category] ?? 0) + 1;
   }
   return counts;
@@ -768,8 +808,8 @@ export function computeDragPreview(
 
     const check = validateInstancePlacement(layout, candidate, options);
     const feedbackMessage = check.valid
-      ? `Ready to place ${asset?.name[lang] ?? candidate.assetId}`
-      : summarizeValidationErrors(check.errors);
+      ? lang === 'tr' ? `${asset?.name.tr ?? candidate.assetId} yerleştirmeye hazır` : `Ready to place ${asset?.name.en ?? candidate.assetId}`
+      : summarizeValidationErrors(check.errors, undefined, lang);
     return {
       mode,
       candidate,
@@ -795,7 +835,7 @@ export function computeDragPreview(
       children: [],
       valid: false,
       errors,
-      feedbackMessage: summarizeValidationErrors(errors),
+      feedbackMessage: summarizeValidationErrors(errors, undefined, lang),
     };
   }
 
@@ -831,8 +871,8 @@ export function computeDragPreview(
       ignoreIds: new Set([existing.instanceId]),
     });
     const feedbackMessage = rotatedMove.valid
-      ? `Move ${asset.name.en}`
-      : summarizeValidationErrors(rotatedMove.errors);
+      ? lang === 'tr' ? `${asset.name.tr} taşınıyor` : `Move ${asset.name.en}`
+      : summarizeValidationErrors(rotatedMove.errors, undefined, lang);
     return {
       mode,
       candidate,
@@ -844,8 +884,9 @@ export function computeDragPreview(
   }
 
   const feedbackMessage = moveResult.ok
-    ? `Move ${asset?.name.en ?? candidate.assetId}${movedChildren.length > 0 ? ` (+${movedChildren.length} on top)` : ''}`
-    : summarizeValidationErrors(moveResult.errors);
+    ? lang === 'tr' ? `${asset?.name.tr ?? candidate.assetId} taşınıyor`
+      : `Move ${asset?.name.en ?? candidate.assetId}${movedChildren.length > 0 ? ` (+${movedChildren.length} on top)` : ''}`
+    : summarizeValidationErrors(moveResult.errors, undefined, lang);
 
   return {
     mode,
@@ -913,7 +954,7 @@ export function commitPlacementPreview(
         ok: false,
         layout,
         errors: res.errors,
-        feedbackMessage: summarizeValidationErrors(res.errors),
+        feedbackMessage: summarizeValidationErrors(res.errors, undefined, lang),
       };
     }
     return {
@@ -921,7 +962,9 @@ export function commitPlacementPreview(
       layout: { ...res.layout, updatedAt },
       committed: res.instance,
       errors: [],
-      feedbackMessage: `Placed ${asset?.name[lang] ?? candidate.assetId}`,
+        feedbackMessage: lang === 'tr'
+          ? `${asset?.name.tr ?? candidate.assetId} yerleştirildi`
+          : `Placed ${asset?.name.en ?? candidate.assetId}`,
     };
   }
 
@@ -936,7 +979,7 @@ export function commitPlacementPreview(
       ok: false,
       layout,
       errors: [err],
-      feedbackMessage: describeValidationIssue(err),
+      feedbackMessage: describeValidationIssue(err, lang),
     };
   }
 
@@ -951,7 +994,7 @@ export function commitPlacementPreview(
         ok: false,
         layout,
         errors: check.errors,
-        feedbackMessage: summarizeValidationErrors(check.errors),
+        feedbackMessage: summarizeValidationErrors(check.errors, undefined, lang),
       };
     }
     const updatedItem: PlacedFurnitureInstance = { ...preview.candidate };
@@ -964,7 +1007,7 @@ export function commitPlacementPreview(
       },
       committed: updatedItem,
       errors: [],
-      feedbackMessage: `Moved ${asset.name.en}`,
+      feedbackMessage: lang === 'tr' ? `${asset.name.tr} taşındı` : `Moved ${asset.name.en}`,
     };
   }
 
@@ -990,7 +1033,7 @@ export function commitPlacementPreview(
       ok: false,
       layout,
       errors: res.errors,
-      feedbackMessage: summarizeValidationErrors(res.errors),
+      feedbackMessage: summarizeValidationErrors(res.errors, undefined, lang),
     };
   }
 
@@ -1000,8 +1043,9 @@ export function commitPlacementPreview(
     layout: res.layout,
     committed: res.instance,
     errors: [],
-    feedbackMessage:
-      childCount > 0
+    feedbackMessage: lang === 'tr'
+      ? `${asset?.name.tr ?? existing.assetId} ${childCount > 0 ? `üzerindeki ${childCount} eşyayla birlikte ` : ''}taşındı`
+      : childCount > 0
         ? `Moved ${asset?.name.en ?? existing.assetId} with ${childCount} tabletop ${childCount === 1 ? 'item' : 'items'}`
         : `Moved ${asset?.name.en ?? existing.assetId}`,
   };
@@ -1036,8 +1080,9 @@ export function rotateSelectedInstance(
   instanceId: string,
   turn: 'cw' | 'ccw',
   updatedAt: number,
-  options?: PlacementOptions
+  options?: PlacementOptions & { lang?: Language }
 ): EditorRotateResult {
+  const lang = options?.lang ?? 'en';
   const res = rotateFurnitureInstance(layout, instanceId, turn, { ...options, updatedAt });
   const resolveAsset = options?.resolveAsset ?? getKenneyAssetById;
   const asset = res.instance
@@ -1055,7 +1100,7 @@ export function rotateSelectedInstance(
       nextDirection: res.nextDirection,
       skippedDirections: res.skippedDirections,
       errors: res.errors,
-      feedbackMessage: `Cannot rotate: ${summarizeValidationErrors(res.errors)}`,
+      feedbackMessage: `${lang === 'tr' ? 'Döndürülemiyor' : 'Cannot rotate'}: ${summarizeValidationErrors(res.errors, undefined, lang)}`,
     };
   }
 
@@ -1071,7 +1116,8 @@ export function rotateSelectedInstance(
     nextDirection: res.nextDirection,
     skippedDirections: res.skippedDirections,
     errors: [],
-    feedbackMessage: `Rotated ${asset?.name.en ?? instanceId} to ${res.nextDirection}${skippedNote}`,
+    feedbackMessage: lang === 'tr' ? `${asset?.name.tr ?? instanceId} döndürüldü`
+      : `Rotated ${asset?.name.en ?? instanceId} to ${res.nextDirection}${skippedNote}`,
   };
 }
 
@@ -1083,7 +1129,8 @@ export function removeSelectedInstance(
   layout: RoomLayoutState,
   instanceId: string,
   updatedAt: number,
-  resolveAsset: (assetId: string) => KenneyAssetDef | undefined = getKenneyAssetById
+  resolveAsset: (assetId: string) => KenneyAssetDef | undefined = getKenneyAssetById,
+  lang: Language = 'en'
 ): EditorRemoveResult {
   const res = removeFurnitureInstance(layout, instanceId, updatedAt);
   if (!res.ok || !res.removed) {
@@ -1092,14 +1139,15 @@ export function removeSelectedInstance(
       layout,
       detachedChildren: [],
       recoveredCount: 0,
-      feedbackMessage: 'Selected item is no longer in the room',
+    feedbackMessage: lang === 'tr' ? 'Seçili eşya artık odada değil' : 'Selected item is no longer in the room',
     };
   }
 
   const asset = resolveAsset(res.removed.assetId);
   const childCount = res.detachedChildren.length;
-  const feedbackMessage =
-    childCount > 0
+  const feedbackMessage = lang === 'tr'
+    ? `${asset?.name.tr ?? res.removed.assetId} ${childCount > 0 ? `ve üzerindeki ${childCount} eşya ` : ''}envantere alındı`
+    : childCount > 0
       ? `Removed ${asset?.name.en ?? res.removed.assetId} and returned ${childCount} tabletop ${childCount === 1 ? 'item' : 'items'} to inventory`
       : `Returned ${asset?.name.en ?? res.removed.assetId} to inventory`;
 

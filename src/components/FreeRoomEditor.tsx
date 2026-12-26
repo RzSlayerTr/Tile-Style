@@ -7,7 +7,9 @@ import {
   Camera,
   Download,
   Grid,
+  LayoutTemplate,
   Lock,
+  Move,
   PaintRoller,
   Package,
   RotateCcw,
@@ -28,6 +30,7 @@ import {
 } from '../game/freePlacementDemoScene';
 import {
   DEFAULT_WALL_HEIGHT_TILES,
+  moveFurnitureInstance,
   screenToWorldFloor,
   type FreeIsoViewportConfig,
 } from '../game/freePlacementEngine';
@@ -62,11 +65,15 @@ import { EMPTY_LAYOUT_HISTORY, recordLayout, redoLayout, undoLayout, type Layout
 import { ROOM_FINISHES, ROOM_THEME_PRESETS, validFinishIndex } from '../game/freeRoomFinishes';
 import { renderRoomPhoto } from './roomPhoto';
 import { getFurnitureUnlockEntry } from '../game/freePlacementUnlocks';
+import {
+  loadFurniturePreferences, markFurnitureUsed, saveFurniturePreferences, toggleFurnitureFavorite,
+} from '../game/furniturePreferences';
 import type { Language } from '../game/types';
 import { getKenneyAssetById } from '../game/kenneyCatalog';
 import { FreeRoomCanvas, type MissingAssetEvent } from './FreeRoomCanvas';
 import { FurnitureInventoryDrawer } from './FurnitureInventoryDrawer';
 import { PlacementActionBar } from './PlacementActionBar';
+import { RoomTemplatesModal } from './RoomTemplatesModal';
 
 function getDefaultLayoutForRoom(roomId: string): RoomLayoutState {
   if (roomId === 'preview_showcase_6x6') return createShowcaseDemoScene();
@@ -197,6 +204,8 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [showGuides, setShowGuides] = useState<boolean>(false);
   const [finishesOpen, setFinishesOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [finePlacement, setFinePlacement] = useState(false);
   const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [mobileInventoryOpen, setMobileInventoryOpen] = useState<boolean>(false);
@@ -216,6 +225,8 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
   const layoutRef = useRef<RoomLayoutState>(layout);
   const historyRef = useRef<LayoutHistory>(EMPTY_LAYOUT_HISTORY);
   const [history, setHistory] = useState<LayoutHistory>(EMPTY_LAYOUT_HISTORY);
+  const [furniturePreferences, setFurniturePreferences] = useState(loadFurniturePreferences);
+  useEffect(() => saveFurniturePreferences(furniturePreferences), [furniturePreferences]);
   const canPersistRef = useRef<boolean>(canPersist);
   const previewRef = useRef<ActivePlacementPreview | null>(preview);
   const unlockedAssetIdsRef = useRef<ReadonlySet<string> | undefined>(unlockedAssetIds);
@@ -278,6 +289,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
   useEffect(() => {
     if (resetRevision === lastResetRevisionRef.current) return;
     lastResetRevisionRef.current = resetRevision;
+    setFurniturePreferences(loadFurniturePreferences());
 
     if (noticeTimerRef.current !== null) {
       window.clearTimeout(noticeTimerRef.current);
@@ -291,6 +303,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
     setPlacingAssetId(null);
     setPendingAction(null);
     setConfirmResetOpen(false);
+    setTemplatesOpen(false);
     setRoomAccessPanelOpen(false);
     setMobileInventoryOpen(false);
     setHasUnsavedChanges(false);
@@ -337,6 +350,10 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
 
   const saveLayoutIfAllowed = useCallback((nextLayout: RoomLayoutState, record = true) => {
     if (record) {
+      const existing = new Set(layoutRef.current.items.map((item) => item.instanceId));
+      const added = nextLayout.items.filter((item) => !existing.has(item.instanceId));
+      if (added.length) setFurniturePreferences((prefs) =>
+        added.reduce((next, item) => markFurnitureUsed(next, item.assetId), prefs));
       historyRef.current = recordLayout(historyRef.current, layoutRef.current);
       setHistory(historyRef.current);
     }
@@ -444,6 +461,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
       setSelectedInstanceId(null);
       setPlacingAssetId(null);
       setConfirmResetOpen(false);
+      setTemplatesOpen(false);
       setRoomAccessPanelOpen(false);
       setPendingAction(null);
       setHasUnsavedChanges(false);
@@ -599,6 +617,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
         worldZ: world.z + drag.grabOffsetZ,
         mode: drag.mode,
         existingInstance: existing,
+        snapStep: finePlacement ? 0.1 : 0.25,
         wallHeightTiles: DEFAULT_WALL_HEIGHT_TILES,
         now: Date.now(),
       });
@@ -611,7 +630,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
       setPreview(nextPreview);
       return nextPreview;
     },
-    [lang]
+    [lang, finePlacement]
   );
 
   const finishDrag = useCallback(
@@ -784,7 +803,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
             kind: 'info',
             message:
               lang === 'tr'
-                ? `${asset.name.tr} yerleştirmek için odanın üzerine gelip tıklayın.`
+                ? `${asset.name.tr} yerleştirmek için odada bir noktaya dokun.`
                 : `Move over the room and click to place ${asset.name.en}.`,
           },
           2800
@@ -832,6 +851,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
           worldX: world.x,
           worldZ: world.z,
           mode: 'new',
+          snapStep: finePlacement ? 0.1 : 0.25,
           wallHeightTiles: DEFAULT_WALL_HEIGHT_TILES,
           now: Date.now(),
         });
@@ -895,7 +915,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
       dragRef.current = drag;
       setIsDragging(true);
     },
-    [lang, placingAssetId, saveLayoutIfAllowed, showNotice]
+    [lang, placingAssetId, saveLayoutIfAllowed, showNotice, finePlacement]
   );
 
   const handleCanvasPointerMove = useCallback(
@@ -916,6 +936,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
         worldX: world.x,
         worldZ: world.z,
         mode: 'new',
+      snapStep: finePlacement ? 0.1 : 0.25,
         wallHeightTiles: DEFAULT_WALL_HEIGHT_TILES,
         now: Date.now(),
       });
@@ -927,18 +948,20 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
         })
       );
     },
-    [lang, placingAssetId]
+    [lang, placingAssetId, finePlacement]
   );
 
   const handleRotate = useCallback(
     (turn: 'cw' | 'ccw') => {
       if (!selectedInstanceId) return;
+      const selected = layoutRef.current.items.find((item) => item.instanceId === selectedInstanceId);
+      if (selected && getKenneyAssetById(selected.assetId)?.layer === 'wall') return;
       const res = rotateSelectedInstance(
         layoutRef.current,
         selectedInstanceId,
         turn,
         Date.now(),
-        { wallHeightTiles: DEFAULT_WALL_HEIGHT_TILES }
+        { wallHeightTiles: DEFAULT_WALL_HEIGHT_TILES, lang }
       );
       if (!res.ok) {
         showNotice({ kind: 'warning', message: res.feedbackMessage }, 3000);
@@ -950,12 +973,12 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
         showNotice({ kind: 'success', message: res.feedbackMessage }, 2400);
       }
     },
-    [selectedInstanceId, saveLayoutIfAllowed, showNotice]
+    [selectedInstanceId, saveLayoutIfAllowed, showNotice, lang]
   );
 
   const handleRemove = useCallback(() => {
     if (!selectedInstanceId) return;
-    const res = removeSelectedInstance(layoutRef.current, selectedInstanceId, Date.now());
+    const res = removeSelectedInstance(layoutRef.current, selectedInstanceId, Date.now(), undefined, lang);
     if (!res.ok) {
       showNotice({ kind: 'warning', message: res.feedbackMessage }, 2400);
       return;
@@ -967,7 +990,25 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
     if (saved) {
       showNotice({ kind: 'success', message: res.feedbackMessage }, 3200);
     }
-  }, [selectedInstanceId, saveLayoutIfAllowed, showNotice]);
+  }, [selectedInstanceId, saveLayoutIfAllowed, showNotice, lang]);
+
+  const handleWallHeight = useCallback((delta: number) => {
+    const current = layoutRef.current;
+    const item = current.items.find((entry) => entry.instanceId === selectedInstanceId);
+    if (!item || getKenneyAssetById(item.assetId)?.layer !== 'wall') return;
+    const result = moveFurnitureInstance(current, item.instanceId, {
+      x: item.x, z: item.z, elevation: Math.round(((item.elevation ?? 0) + delta) * 100) / 100,
+      updatedAt: Date.now(),
+    });
+    if (!result.ok) {
+      showNotice({ kind: 'warning', message: lang === 'tr'
+        ? 'Bu yükseklikte yer yok. Duvar sınırlarını ve diğer eşyaları kontrol et.'
+        : 'No room at this height. Check the wall bounds and nearby items.' });
+      return;
+    }
+    setLayout(result.layout);
+    saveLayoutIfAllowed(result.layout);
+  }, [selectedInstanceId, lang, saveLayoutIfAllowed, showNotice]);
 
   const handleConfirmReset = useCallback(() => {
     if (placedStylesRef.current) {
@@ -1010,6 +1051,11 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
   // Keyboard shortcuts for desktop ergonomics
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.defaultPrevented) return;
+      if (templatesOpen) {
+        if (ev.key === 'Escape') setTemplatesOpen(false);
+        return;
+      }
       if (photo && ev.key !== 'Escape') return;
       const target = ev.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) {
@@ -1060,6 +1106,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
   }, [
     pendingAction,
     photo,
+    templatesOpen,
     selectedInstanceId,
     isDragging,
     placingAssetId,
@@ -1283,7 +1330,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
         </div>
 
         <div className="flex w-full flex-wrap items-center justify-between gap-1 sm:w-auto sm:justify-end sm:gap-1.5">
-          <div className="flex items-center gap-1 sm:gap-1.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-1 sm:gap-1.5">
             {modeSwitchSlot}
 
             {(['undo', 'redo'] as const).map((direction) => {
@@ -1307,6 +1354,20 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
               <PaintRoller className="h-4 w-4" aria-hidden="true" />
               <span>{lang === 'tr' ? 'Yüzeyler' : 'Finishes'}</span>
             </button>
+            <button type="button" onClick={() => setTemplatesOpen(true)}
+              disabled={isDragging || Boolean(placingAsset)}
+              aria-label={lang === 'tr' ? 'Oda şablonları' : 'Room templates'}
+              title={lang === 'tr' ? 'Oda şablonları' : 'Room templates'}
+              className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-xl border border-[#c7b090] bg-[#fffdf8] disabled:opacity-40">
+              <LayoutTemplate className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button type="button" onClick={() => setFinePlacement((fine) => !fine)}
+              aria-pressed={finePlacement}
+              aria-label={lang === 'tr' ? 'Hassas yerleşim' : 'Fine placement'}
+              title={lang === 'tr' ? 'Hassas yerleşim' : 'Fine placement'}
+              className={`flex min-h-[34px] items-center gap-1 rounded-xl border border-[#c7b090] px-2 text-xs font-bold ${finePlacement ? 'bg-[#3d7a55] text-white' : 'bg-[#fffdf8] text-[#432712]'}`}>
+              <Move className="h-4 w-4" aria-hidden="true" /><span className="hidden sm:inline">{lang === 'tr' ? 'Hassas' : 'Fine'}</span>
+            </button>
             <button type="button" onClick={() => void handlePhoto()} disabled={photoBusy || isDragging || Boolean(placingAsset)}
               aria-label={lang === 'tr' ? 'Fotoğraf modu' : 'Photo mode'}
               title={lang === 'tr' ? 'Fotoğraf modu' : 'Photo mode'}
@@ -1318,6 +1379,8 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
               type="button"
               onClick={() => setShowGuides((v) => !v)}
               aria-pressed={showGuides}
+              aria-label={lang === 'tr' ? 'Kılavuz' : 'Guides'}
+              title={lang === 'tr' ? 'Kılavuz' : 'Guides'}
               className={`flex min-h-[34px] sm:min-h-[38px] shrink-0 items-center gap-1 sm:gap-1.5 whitespace-nowrap rounded-xl border px-2 sm:px-2.5 text-[11px] sm:text-xs font-bold transition cursor-pointer ${
                 showGuides
                   ? 'border-[#285238] bg-[#3d7a55] text-[#fffdf8]'
@@ -1325,7 +1388,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
               }`}
             >
               <Grid className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{lang === 'tr' ? 'Kılavuz' : 'Guides'}</span>
+              <span className="hidden sm:inline">{lang === 'tr' ? 'Kılavuz' : 'Guides'}</span>
             </button>
 
             {confirmResetOpen ? (
@@ -1663,6 +1726,8 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
                   showDebugInfo={showGuides}
                   onRotateCCW={() => handleRotate('ccw')}
                   onRotateCW={() => handleRotate('cw')}
+                  onDuplicate={() => { if (selectedAsset) handleSelectInventoryItem(selectedAsset.id); }}
+                  onAdjustWallHeight={handleWallHeight}
                   onRemove={handleRemove}
                   onDeselect={() => setSelectedInstanceId(null)}
                   onCancelPlacement={() => {
@@ -1702,6 +1767,8 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
           activePlacementAssetId={effectivePlacingAssetId}
           showDebugInfo={showGuides}
           unlockedAssetIds={unlockedAssetIds}
+          preferences={furniturePreferences}
+          onToggleFavorite={(id) => setFurniturePreferences((prefs) => toggleFurnitureFavorite(prefs, id))}
           lang={lang}
           onSelectForPlacement={handleSelectInventoryItem}
           onStartDrag={handleStartInventoryDrag}
@@ -1716,6 +1783,8 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
               activePlacementAssetId={effectivePlacingAssetId}
               showDebugInfo={showGuides}
               unlockedAssetIds={unlockedAssetIds}
+              preferences={furniturePreferences}
+              onToggleFavorite={(id) => setFurniturePreferences((prefs) => toggleFurnitureFavorite(prefs, id))}
               lang={lang}
               onSelectForPlacement={handleSelectInventoryItem}
               onStartDrag={handleStartInventoryDrag}
@@ -1725,6 +1794,15 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
           </div>
         )}
       </div>
+      {templatesOpen && <RoomTemplatesModal layout={layout} unlocked={unlockedAssetIds} lang={lang}
+        onClose={() => setTemplatesOpen(false)} onApply={(next) => {
+          setLayout(next);
+          setSelectedInstanceId(null);
+          setPlacingAssetId(null);
+          setPreview(null);
+          setTemplatesOpen(false);
+          if (saveLayoutIfAllowed(next)) showNotice({ kind: 'success', message: lang === 'tr' ? 'Oda şablonu uygulandı.' : 'Room template applied.' });
+        }} />}
       {photo && (
         <div role="dialog" aria-modal="true" aria-label={lang === 'tr' ? 'Oda fotoğrafı' : 'Room photo'}
           className="absolute inset-0 z-[80] flex flex-col items-center justify-center gap-3 bg-[#30251c]/95 p-4 text-[#fffdf8]">

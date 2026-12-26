@@ -17,6 +17,7 @@ import type { AssetCategory } from './freePlacementTypes';
 import { KENNEY_CATALOG, getKenneyAssetById } from './kenneyCatalog';
 import { ACHIEVEMENTS, STAR_MILESTONES } from './progression';
 import type { PersistedProgress } from './types';
+import { FURNITURE_PACK_UNLOCKS, unlockedFurniturePackEntries } from './furniturePackUnlocks';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -408,14 +409,14 @@ export const FURNITURE_UNLOCK_REGISTRY: readonly FurnitureUnlockEntry[] = [
     assetId: 'cabinetTelevision',
     source: { kind: 'legacy_slot', slotId: 'h4_sky_art', foundInLevel: 89 },
     houseAffinity: 3,
-    unlockHint: { en: 'Discover Sunset Canvas (Lv 89)', tr: 'Gün Batımı Tablosunu keşfet (Bölüm 89)' },
+    unlockHint: { en: 'Discover the level 89 reward', tr: '89. bölüm ödülünü keşfet' },
     proxyNote: 'Kenney pack has no framed canvas; mapped to skyline media cabinet focal unit.',
   },
   {
     assetId: 'televisionModern',
     source: { kind: 'legacy_slot', slotId: 'h4_sky_pendant', foundInLevel: 91 },
     houseAffinity: 3,
-    unlockHint: { en: 'Discover Halo Chandelier (Lv 91)', tr: 'Hale Avizeyi keşfet (Bölüm 91)' },
+    unlockHint: { en: 'Discover the level 91 reward', tr: '91. bölüm ödülünü keşfet' },
     proxyNote: 'Kenney pack only has 2 ceiling fixtures; mapped to modern penthouse TV centerpiece.',
   },
 
@@ -865,8 +866,15 @@ export const FURNITURE_UNLOCK_REGISTRY: readonly FurnitureUnlockEntry[] = [
 // ---------------------------------------------------------------------------
 
 const UNLOCK_ENTRY_BY_ASSET_ID: ReadonlyMap<string, FurnitureUnlockEntry> = new Map(
-  FURNITURE_UNLOCK_REGISTRY.map((entry) => [entry.assetId, entry])
+  [...FURNITURE_UNLOCK_REGISTRY, ...FURNITURE_PACK_UNLOCKS].map((entry) => [entry.assetId, entry])
 );
+
+/** Combined ownership for the player-facing catalog. Legacy starter layouts retain their original kit. */
+export function deriveUnlockedFurnitureIds(progress: PersistedProgress): ReadonlySet<string> {
+  const ids = new Set(deriveUnlockedKenneyAssets(progress).unlockedIds);
+  for (const entry of unlockedFurniturePackEntries(progress)) ids.add(entry.assetId);
+  return ids;
+}
 
 const ALL_CATEGORIES: readonly AssetCategory[] = [
   'sofas_lounge',

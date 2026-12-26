@@ -18,6 +18,7 @@ import {
   type NewlyUnlockedFurnitureItem,
 } from './freePlacementUnlocks';
 import { getKenneyAssetById } from './kenneyCatalog';
+import { newlyUnlockedFurniturePack } from './furniturePackUnlocks';
 import type { Language, PersistedProgress } from './types';
 
 export const CATEGORY_LABELS_I18N: Readonly<Record<AssetCategory, { en: string; tr: string }>> = {
@@ -34,7 +35,7 @@ export const CATEGORY_LABELS_I18N: Readonly<Record<AssetCategory, { en: string; 
   kitchen: { en: 'Kitchen', tr: 'Mutfak' },
   bathroom: { en: 'Bathroom', tr: 'Banyo' },
   laundry: { en: 'Laundry', tr: 'Çamaşır' },
-  tabletop_accessories: { en: 'Tabletop & Tech', tr: 'Masaüstü ve Teknoloji' },
+  tabletop_accessories: { en: 'Electronics & Accessories', tr: 'Elektronik ve Aksesuar' },
 };
 
 export interface FreeDesignFurnitureUnlockSummaryItem {
@@ -94,7 +95,10 @@ export function detectProgressionUnlockTransition(
     };
   }
 
-  const rawFurniture = getNewlyUnlockedKenneyAssets(previousProgress, nextProgress);
+  const rawFurniture = [
+    ...getNewlyUnlockedKenneyAssets(previousProgress, nextProgress),
+    ...newlyUnlockedFurniturePack(previousProgress, nextProgress),
+  ];
   const newlyUnlockedFurniture = seenFurnitureIds
     ? rawFurniture.filter((item) => !seenFurnitureIds.has(item.assetId))
     : rawFurniture;

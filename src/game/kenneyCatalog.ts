@@ -4,6 +4,7 @@ import type {
   KenneyAssetDef,
   KenneyDirection,
 } from './freePlacementTypes';
+import { SUPPLEMENTAL_FURNITURE } from './furniturePack.generated';
 
 /**
  * Relative directory where the uploaded Kenney Isometric PNG library lives.
@@ -7845,8 +7846,14 @@ export const KENNEY_CATALOG: readonly KenneyAssetDef[] = [
   }
 ];
 
+/** Player-facing catalog, including the separately licensed furniture collection. */
+export const FURNITURE_ASSET_CATALOG: readonly KenneyAssetDef[] = [
+  ...KENNEY_CATALOG,
+  ...SUPPLEMENTAL_FURNITURE,
+];
+
 const KENNEY_ASSET_MAP: ReadonlyMap<string, KenneyAssetDef> = new Map(
-  KENNEY_CATALOG.map((item) => [item.id, item])
+  FURNITURE_ASSET_CATALOG.map((item) => [item.id, item])
 );
 
 export function getKenneyAssetById(id: string): KenneyAssetDef | undefined {

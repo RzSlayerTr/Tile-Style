@@ -1,6 +1,6 @@
 import type { KenneyDirection } from '../game/freePlacementTypes';
 import {
-  KENNEY_CATALOG,
+  FURNITURE_ASSET_CATALOG,
   getKenneyAssetById,
   getKenneyCanonicalFilename,
 } from '../game/kenneyCatalog';
@@ -20,10 +20,14 @@ const KENNEY_GLOB_LOADERS = import.meta.glob<string>(
     import: 'default',
   }
 );
+const FURNITURE_BITS_LOADERS = import.meta.glob<string>(
+  '../assets/images/furniture-bits/*.png',
+  { import: 'default' }
+);
 
 /** Lookup index keyed strictly by exact PNG filename (never fragile path strings). */
 const LOADER_BY_FILENAME = new Map<string, () => Promise<string>>();
-for (const [globPath, loader] of Object.entries(KENNEY_GLOB_LOADERS)) {
+for (const [globPath, loader] of Object.entries({ ...KENNEY_GLOB_LOADERS, ...FURNITURE_BITS_LOADERS })) {
   const filename = globPath.split('/').pop();
   if (filename) {
     LOADER_BY_FILENAME.set(filename, loader);
@@ -136,7 +140,7 @@ export function getMissingKenneyCatalogFiles(): Array<{
   filename: string;
 }> {
   const missing: Array<{ assetId: string; direction: KenneyDirection; filename: string }> = [];
-  for (const asset of KENNEY_CATALOG) {
+  for (const asset of FURNITURE_ASSET_CATALOG) {
     for (const dir of asset.availableDirections) {
       const filename = asset.renderMeta[dir]?.filename;
       if (!filename || !LOADER_BY_FILENAME.has(filename)) {

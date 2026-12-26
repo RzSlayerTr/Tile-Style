@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Lock, Package, Search, X } from 'lucide-react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Armchair, Bath, BedDouble, Clock3, CookingPot, Eye, Lock, Package, Search, SlidersHorizontal, Star, Tv, X } from 'lucide-react';
 import {
   CATEGORY_ORDER,
   LAYER_LABELS,
@@ -17,6 +17,9 @@ import type {
   RoomLayoutState,
 } from '../game/freePlacementTypes';
 import type { Language } from '../game/types';
+import type { FurniturePreferences } from '../game/furniturePreferences';
+import { getKenneyAssetById } from '../game/kenneyCatalog';
+import { getFurnitureUnlockEntry } from '../game/freePlacementUnlocks';
 import { getCachedKenneyAssetUrl, loadKenneyAssetUrl } from './kenneyAssetUrls';
 
 interface InventoryThumbnailProps {
@@ -74,6 +77,7 @@ const InventoryThumbnail: React.FC<InventoryThumbnailProps> = ({
           src={url}
           alt=""
           draggable={false}
+          loading="lazy"
           referrerPolicy="no-referrer"
           className={`max-h-full max-w-full object-contain ${
             unlocked ? '' : 'opacity-45 grayscale'
@@ -136,6 +140,8 @@ export interface FurnitureInventoryDrawerProps {
   showDebugInfo: boolean;
   /** Optional progression-derived ownership set (omitted only in standalone preview sandbox). */
   unlockedAssetIds?: ReadonlySet<string>;
+  preferences: FurniturePreferences;
+  onToggleFavorite: (assetId: string) => void;
   /** Optional UI language (defaults to `'en'`). */
   lang?: Language;
   onSelectForPlacement: (assetId: string) => void;
@@ -150,16 +156,43 @@ export const FurnitureInventoryDrawer: React.FC<FurnitureInventoryDrawerProps> =
   activePlacementAssetId,
   showDebugInfo,
   unlockedAssetIds,
+  preferences,
+  onToggleFavorite,
   lang = 'en',
   onSelectForPlacement,
   onStartDrag,
   onCloseMobile,
   className = '',
 }) => {
-  const [selectedCategory, setSelectedCategory] = useState<'all' | AssetCategory>('all');
+  const [selectedCategory, setSelectedCategory] = useState<'all' | 'media' | AssetCategory>('all');
   const [selectedLayer, setSelectedLayer] = useState<'all' | PlacementLayer>('all');
   const [selectedOwnership, setSelectedOwnership] = useState<OwnershipFilter>('all');
   const [search, setSearch] = useState('');
+  const [roomTag, setRoomTag] = useState('');
+  const [collection, setCollection] = useState<'all' | 'favorites' | 'recent'>('all');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [page, setPage] = useState({ key: '', limit: 24 });
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [loadedPreview, setLoadedPreview] = useState<{ id: string; url: string | null } | null>(null);
+  const categoryId = useId();
+  const previewAsset = previewId ? getKenneyAssetById(previewId) : undefined;
+  useEffect(() => {
+    let cancelled = false;
+    if (previewAsset) {
+      void loadKenneyAssetUrl(previewAsset.id, previewAsset.availableDirections[0]).then((url) => {
+        if (!cancelled) setLoadedPreview({ id: previewAsset.id, url });
+      });
+    }
+    return () => { cancelled = true; };
+  }, [previewAsset]);
+  useEffect(() => {
+    if (!previewId) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setPreviewId(null); }
+    };
+    window.addEventListener('keydown', close, true);
+    return () => window.removeEventListener('keydown', close, true);
+  }, [previewId]);
   const categoryCounts = useMemo(() => getInventoryCategoryCounts(), []);
 
   // Track pointer down per card so dragging past 8px starts canvas drag immediately,
@@ -177,28 +210,32 @@ export const FurnitureInventoryDrawer: React.FC<FurnitureInventoryDrawerProps> =
     [unlockedAssetIds]
   );
 
-  const entries = useMemo(
-    () =>
-      getInventoryEntries(
+  const entries = useMemo(() => {
+    const result = getInventoryEntries(
         layout,
         {
           category: selectedCategory,
           layer: selectedLayer,
           ownership: selectedOwnership,
           search,
+          roomTag: roomTag || undefined,
         },
         unlockedAssetIds
-      ),
-    [layout, selectedCategory, selectedLayer, selectedOwnership, search, unlockedAssetIds]
-  );
+      );
+    if (collection === 'favorites') return result.filter((entry) => preferences.favorites.includes(entry.asset.id));
+    if (collection === 'recent') return preferences.recent.flatMap((id) => result.filter((entry) => entry.asset.id === id));
+    return result;
+  }, [layout, selectedCategory, selectedLayer, selectedOwnership, search, roomTag, collection, preferences, unlockedAssetIds]);
 
   const totalCatalogCount = ownershipStats.totalCount;
+  const filterKey = JSON.stringify([selectedCategory, selectedLayer, selectedOwnership, search, roomTag, collection]);
+  const visibleLimit = page.key === filterKey ? page.limit : 24;
   const hasSearch = search.trim().length > 0;
   const hasAnyFilter =
     hasSearch ||
     selectedCategory !== 'all' ||
     selectedLayer !== 'all' ||
-    selectedOwnership !== 'all';
+    selectedOwnership !== 'all' || roomTag !== '' || collection !== 'all';
 
   return (
     <aside
@@ -278,13 +315,13 @@ export const FurnitureInventoryDrawer: React.FC<FurnitureInventoryDrawerProps> =
           </div>
 
           <div className="flex items-center gap-2">
-            <label className="sr-only" htmlFor="inv-category-select">
+            <label className="sr-only" htmlFor={categoryId}>
               {lang === 'tr' ? 'Kategoriye göre filtrele' : 'Filter by category'}
             </label>
             <select
-              id="inv-category-select"
+              id={categoryId}
               value={selectedCategory}
-              onChange={(e) => setSelectedCategory(e.target.value as 'all' | AssetCategory)}
+              onChange={(e) => setSelectedCategory(e.target.value as 'all' | 'media' | AssetCategory)}
               className="min-h-[36px] lg:min-h-[38px] w-full rounded-xl border border-[#cbb699] bg-[#fffdf8] px-2 text-xs font-semibold text-[#432712] focus:border-[#3d7a55] focus:outline-none focus:ring-2 focus:ring-[#3d7a55]/25 lg:px-2.5"
             >
               <option value="all">
@@ -292,6 +329,7 @@ export const FurnitureInventoryDrawer: React.FC<FurnitureInventoryDrawerProps> =
                   ? `Tüm kategoriler (${totalCatalogCount})`
                   : `All categories (${totalCatalogCount})`}
               </option>
+              <option value="media">{lang === 'tr' ? 'TV ve elektronik' : 'TV & electronics'}</option>
               {CATEGORY_ORDER.map((cat) => (
                 <option key={cat} value={cat}>
                   {CATEGORY_LABELS_I18N[cat][lang]} ({categoryCounts[cat]})
@@ -300,6 +338,51 @@ export const FurnitureInventoryDrawer: React.FC<FurnitureInventoryDrawerProps> =
             </select>
           </div>
         </div>
+
+        <div className="flex gap-1.5 overflow-x-auto no-scrollbar" role="group"
+          aria-label={lang === 'tr' ? 'Hızlı kategoriler' : 'Quick categories'}>
+          {([
+            ['sofas_lounge', Armchair, lang === 'tr' ? 'Koltuk' : 'Sofas'],
+            ['beds_bedroom', BedDouble, lang === 'tr' ? 'Yatak' : 'Beds'],
+            ['kitchen', CookingPot, lang === 'tr' ? 'Mutfak' : 'Kitchen'],
+            ['bathroom', Bath, lang === 'tr' ? 'Banyo' : 'Bath'],
+            ['media', Tv, lang === 'tr' ? 'TV ve elektronik' : 'TV & tech'],
+          ] as const).map(([category, Icon, label]) => (
+            <button key={category} type="button" aria-pressed={selectedCategory === category}
+              onClick={() => setSelectedCategory(selectedCategory === category ? 'all' : category)}
+              className="flex shrink-0 items-center gap-1 rounded-xl border border-[#cbb699] bg-[#fffdf8] px-2.5 py-1.5 text-xs font-bold aria-pressed:bg-[#3d7a55] aria-pressed:text-white">
+              <Icon className="h-4 w-4" aria-hidden="true" />{label}
+            </button>
+          ))}
+        </div>
+        <div className="flex gap-1.5 overflow-x-auto no-scrollbar" role="group"
+          aria-label={lang === 'tr' ? 'Koleksiyon' : 'Collection'}>
+          {([
+            ['all', null, lang === 'tr' ? 'Tümü' : 'All'],
+            ['favorites', Star, lang === 'tr' ? 'Favoriler' : 'Favorites'],
+            ['recent', Clock3, lang === 'tr' ? 'Son kullanılan' : 'Recently used'],
+          ] as const).map(([key, Icon, label]) => (
+            <button key={key} type="button" aria-pressed={collection === key} onClick={() => setCollection(key)}
+              className="flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-[#5c3d24] aria-pressed:bg-[#dce9d7]">
+              {Icon && <Icon className="h-3.5 w-3.5" aria-hidden="true" />}{label}
+            </button>
+          ))}
+          <button type="button" onClick={() => setFiltersOpen((open) => !open)} aria-expanded={filtersOpen}
+            className="ml-auto flex shrink-0 items-center gap-1 rounded-lg border border-[#cbb699] px-2 text-xs font-semibold lg:hidden">
+            <SlidersHorizontal className="h-3.5 w-3.5" />{lang === 'tr' ? 'Filtreler' : 'Filters'}
+          </button>
+        </div>
+
+        <div className={`${filtersOpen ? 'flex' : 'hidden'} flex-col gap-1.5 lg:flex`}>
+          <select value={roomTag} onChange={(e) => setRoomTag(e.target.value)}
+            aria-label={lang === 'tr' ? 'Odaya göre filtrele' : 'Filter by room'}
+            className="ml-auto shrink-0 rounded-lg border border-[#cbb699] bg-[#fffdf8] px-2 text-xs">
+            {[
+              ['', 'Tüm odalar', 'All rooms'], ['living', 'Salon', 'Living room'],
+              ['bedroom', 'Yatak odası', 'Bedroom'], ['kitchen', 'Mutfak', 'Kitchen'],
+              ['bathroom', 'Banyo', 'Bathroom'], ['office', 'Çalışma odası', 'Office'],
+            ].map(([value, tr, en]) => <option key={value} value={value}>{lang === 'tr' ? tr : en}</option>)}
+          </select>
 
         {/* Ownership segmented filter */}
         <div
@@ -360,6 +443,7 @@ export const FurnitureInventoryDrawer: React.FC<FurnitureInventoryDrawerProps> =
             </button>
           ))}
         </div>
+        </div>
       </div>
 
       {/* Scrollable Catalog Grid */}
@@ -390,6 +474,8 @@ export const FurnitureInventoryDrawer: React.FC<FurnitureInventoryDrawerProps> =
                   setSelectedLayer('all');
                   setSelectedOwnership('all');
                   setSearch('');
+                  setRoomTag('');
+                  setCollection('all');
                 }}
                 className="mt-1 min-h-[36px] rounded-xl border border-[#c7b090] bg-[#fffdf8] px-3.5 py-1.5 text-xs font-bold text-[#432712] hover:bg-[#f2e6d4] cursor-pointer"
               >
@@ -398,8 +484,9 @@ export const FurnitureInventoryDrawer: React.FC<FurnitureInventoryDrawerProps> =
             )}
           </div>
         ) : (
+          <>
           <div className="grid grid-cols-2 gap-2" data-testid="inventory-grid">
-            {entries.map((entry) => {
+            {entries.slice(0, visibleLimit).map((entry) => {
               const {
                 asset,
                 calibrationTier,
@@ -428,7 +515,7 @@ export const FurnitureInventoryDrawer: React.FC<FurnitureInventoryDrawerProps> =
                       : 'Existing placed copy remains usable, but additional copies are locked.'
                   );
                 }
-              } else if (calibrationTier === 'provisional') {
+              } else if (showDebugInfo && calibrationTier === 'provisional') {
                 titleParts.push(`${displayName} — Provisional geometry, available for testing`);
               } else {
                 titleParts.push(`${displayName} — Drag into room or click to place`);
@@ -443,7 +530,7 @@ export const FurnitureInventoryDrawer: React.FC<FurnitureInventoryDrawerProps> =
                     ? 'Sadece odada · Kilitli'
                     : 'In room only · Locked'
                   : null,
-                unlocked && calibrationTier === 'provisional'
+                unlocked && showDebugInfo && calibrationTier === 'provisional'
                   ? 'Provisional'
                   : unlocked && showDebugInfo && calibrationTier === 'partial'
                     ? 'Partial'
@@ -454,8 +541,8 @@ export const FurnitureInventoryDrawer: React.FC<FurnitureInventoryDrawerProps> =
               ].filter(Boolean);
 
               return (
+                <div key={asset.id} className="relative">
                 <button
-                  key={asset.id}
                   type="button"
                   disabled={!unlocked}
                   aria-disabled={!unlocked}
@@ -506,7 +593,7 @@ export const FurnitureInventoryDrawer: React.FC<FurnitureInventoryDrawerProps> =
                     if (!unlocked) return;
                     onSelectForPlacement(asset.id);
                   }}
-                  className={`flex flex-col items-stretch gap-1.5 rounded-2xl border p-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3d7a55] ${
+                  className={`flex h-full w-full flex-col items-stretch gap-1.5 rounded-2xl border p-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3d7a55] ${
                     !unlocked
                       ? isGrandfathered
                         ? 'cursor-not-allowed border-dashed border-[#c99746] bg-[#faf2e3] text-[#6d5841]'
@@ -551,11 +638,59 @@ export const FurnitureInventoryDrawer: React.FC<FurnitureInventoryDrawerProps> =
                     )}
                   </div>
                 </button>
+                <div className="absolute right-1.5 top-1.5 flex gap-1">
+                  <button type="button" onClick={() => setPreviewId(asset.id)}
+                    aria-label={lang === 'tr' ? `${displayName} önizlemesi` : `Preview ${displayName}`}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#cbb699] bg-[#fffdf8]">
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                  <button type="button" onClick={() => onToggleFavorite(asset.id)}
+                    aria-pressed={preferences.favorites.includes(asset.id)}
+                    aria-label={lang === 'tr' ? `${displayName} favori` : `Favorite ${displayName}`}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#cbb699] bg-[#fffdf8] text-[#95641d]">
+                    <Star className="h-4 w-4" fill={preferences.favorites.includes(asset.id) ? 'currentColor' : 'none'} aria-hidden="true" />
+                  </button>
+                </div>
+                </div>
               );
             })}
           </div>
+          {entries.length > visibleLimit && (
+            <button type="button" onClick={() => setPage({ key: filterKey, limit: visibleLimit + 24 })}
+              className="mt-3 min-h-10 w-full rounded-xl border border-[#cbb699] bg-[#fffdf8] text-xs font-bold">
+              {lang === 'tr' ? 'Daha fazla göster' : 'Show more'} · {visibleLimit}/{entries.length}
+            </button>
+          )}
+          </>
         )}
       </div>
+      {previewAsset && (
+        <div role="dialog" aria-modal="true" aria-label={previewAsset.name[lang]}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#30251c]/75 p-4"
+          onClick={() => setPreviewId(null)}>
+          <div className="w-full max-w-sm rounded-2xl bg-[#fffdf8] p-5 text-[#432712] shadow-xl"
+            onClick={(event) => event.stopPropagation()}>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display text-lg font-bold">{previewAsset.name[lang]}</h3>
+              <button autoFocus type="button" onClick={() => setPreviewId(null)}
+                aria-label={lang === 'tr' ? 'Kapat' : 'Close'} className="rounded-lg p-2"><X className="h-5 w-5" /></button>
+            </div>
+            <div className="my-3 flex h-48 items-center justify-center rounded-xl bg-[#f1e5d3]">
+              {loadedPreview?.id === previewAsset.id && loadedPreview.url
+                ? <img src={loadedPreview.url} alt="" className="max-h-full max-w-full object-contain" /> : <Package />}
+            </div>
+            <p className="text-sm">{LAYER_LABELS_I18N[previewAsset.layer][lang]} · {previewAsset.footprint.widthTiles} × {previewAsset.footprint.depthTiles}</p>
+            {unlockedAssetIds && !unlockedAssetIds.has(previewAsset.id) ? (
+              <p className="mt-3 text-sm font-semibold">{getFurnitureUnlockEntry(previewAsset.id)?.unlockHint[lang] ?? (lang === 'tr' ? 'Kilitli' : 'Locked')}</p>
+            ) : (
+              <button type="button" onClick={() => { onSelectForPlacement(previewAsset.id); setPreviewId(null); }}
+                className="mt-3 w-full rounded-xl bg-[#3d7a55] p-3 font-bold text-white">
+                {lang === 'tr' ? 'Yerleştir' : 'Place'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Subtle desktop footer tip */}
       <div className="hidden border-t border-[#dfd1bc] bg-[#f7efe2]/60 px-4 py-2 text-[11px] font-medium text-[#6c4f37] lg:block">

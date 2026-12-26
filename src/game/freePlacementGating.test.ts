@@ -36,7 +36,7 @@ import {
   getProxyUnlockEntries,
   getStarterKitAssetIds,
 } from './freePlacementUnlocks';
-import { KENNEY_CATALOG, getKenneyAssetById } from './kenneyCatalog';
+import { FURNITURE_ASSET_CATALOG, KENNEY_CATALOG, getKenneyAssetById } from './kenneyCatalog';
 import { createDefaultProgress } from './storage';
 import type { PersistedProgress } from './types';
 
@@ -313,16 +313,16 @@ test('inventory ownership filters return exact sets and combine with category, l
   const room = makeRoomWithGrandfatheredBed();
 
   const stats = getOwnershipStats(unlockedIds);
-  assert.deepEqual(stats, { unlockedCount: 12, totalCount: 120 });
+  assert.deepEqual(stats, { unlockedCount: 12, totalCount: FURNITURE_ASSET_CATALOG.length });
 
   const all = getInventoryEntries(room, { ownership: 'all' }, unlockedIds);
   const unlocked = getInventoryEntries(room, { ownership: 'unlocked' }, unlockedIds);
   const locked = getInventoryEntries(room, { ownership: 'locked' }, unlockedIds);
   const placed = getInventoryEntries(room, { ownership: 'placed' }, unlockedIds);
 
-  assert.equal(all.length, 120);
+  assert.equal(all.length, FURNITURE_ASSET_CATALOG.length);
   assert.equal(unlocked.length, 12);
-  assert.equal(locked.length, 108);
+  assert.equal(locked.length, FURNITURE_ASSET_CATALOG.length - 12);
   assert.equal(placed.length, 1);
   assert.equal(placed[0].asset.id, 'bedSingle');
   assert.equal(placed[0].unlocked, false);

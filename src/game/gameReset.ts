@@ -14,6 +14,8 @@ import {
   type KeyValueStorageAdapter,
 } from './freePlacementStorage';
 import { tryClearProgress } from './storage';
+import { FURNITURE_PREFERENCES_KEY } from './furniturePreferences';
+import { ROOM_TEMPLATES_KEY } from './roomTemplates';
 import type { Language, PersistedProgress } from './types';
 
 export interface FullGameResetOptions {
@@ -44,11 +46,25 @@ export function executeFullGameReset(options?: FullGameResetOptions): FullGameRe
     options && 'storage' in options ? (options.storage ?? null) : getDefaultBrowserStorage();
 
   let rawFreeBeforeReset: string | null = null;
+  const extraData = new Map<string, string>();
+  const removedExtras: string[] = [];
+  const restore = (key: string, value: string | null) => {
+    if (!storage || value === null) return false;
+    try { storage.setItem(key, value); return true; } catch { return false; }
+  };
   if (storage) {
     try {
       rawFreeBeforeReset = storage.getItem(FREE_LAYOUTS_STORAGE_KEY);
     } catch {
       // Let `resetFreeLayoutsData` classify and report read failure consistently.
+    }
+    try {
+      for (const key of [ROOM_TEMPLATES_KEY, FURNITURE_PREFERENCES_KEY]) {
+        const value = storage.getItem(key);
+        if (value !== null) extraData.set(key, value);
+      }
+    } catch {
+      return { ok: false, stage: 'free_layouts', errorCode: 'ROOM_DATA_READ_FAILED', errorMessage: 'Could not read room design data.' };
     }
   }
 
@@ -68,8 +84,22 @@ export function executeFullGameReset(options?: FullGameResetOptions): FullGameRe
     };
   }
 
+  if (storage) {
+    try {
+      for (const key of extraData.keys()) {
+        storage.removeItem(key);
+        removedExtras.push(key);
+      }
+    } catch {
+      for (const key of removedExtras) restore(key, extraData.get(key) ?? null);
+      if (freeResult.removed) restore(FREE_LAYOUTS_STORAGE_KEY, rawFreeBeforeReset);
+      return { ok: false, stage: 'free_layouts', errorCode: 'ROOM_DATA_RESET_FAILED', errorMessage: 'Could not reset room design preferences and templates.' };
+    }
+  }
+
   const mainResult = tryClearProgress(options?.preserveLanguage, storage);
   if (!mainResult.ok) {
+    for (const key of removedExtras) restore(key, extraData.get(key) ?? null);
     let rolledBackFreeLayouts = false;
     if (freeResult.removed && rawFreeBeforeReset !== null && storage) {
       try {

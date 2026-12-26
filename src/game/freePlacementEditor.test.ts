@@ -28,17 +28,17 @@ import {
   loadFreeRoomLayout,
   type KeyValueStorageAdapter,
 } from './freePlacementStorage';
-import { KENNEY_CATALOG, getKenneyAssetById } from './kenneyCatalog';
+import { FURNITURE_ASSET_CATALOG, getKenneyAssetById } from './kenneyCatalog';
 
 function makeRoom(roomId = 'test_room', cols = 6, rows = 6): RoomLayoutState {
   return createEmptyEditorRoom(roomId, cols, rows, 100);
 }
 
-test('inventory covers all 120 catalog families without arbitrary limits or hidden tiers', () => {
+test('inventory covers all catalog families without arbitrary limits or hidden tiers', () => {
   const layout = createShowcaseDemoScene();
   const all = getInventoryEntries(layout);
-  assert.equal(all.length, 120);
-  assert.equal(all.length, KENNEY_CATALOG.length);
+  assert.equal(all.length, 137);
+  assert.equal(all.length, FURNITURE_ASSET_CATALOG.length);
 
   const tiers = new Set(all.map((e) => e.calibrationTier));
   assert.ok(tiers.has('full'));
