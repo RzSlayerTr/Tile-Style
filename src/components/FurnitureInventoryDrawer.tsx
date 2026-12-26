@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Armchair, Bath, BedDouble, Clock3, CookingPot, Eye, Lock, Package, Search, SlidersHorizontal, Star, Tv, X } from 'lucide-react';
+import { Armchair, Bath, BedDouble, Clock3, CookingPot, Eye, Lock, Package, Search, SlidersHorizontal, Sparkles, Star, Tv, X } from 'lucide-react';
 import {
   CATEGORY_ORDER,
   LAYER_LABELS,
@@ -20,6 +20,7 @@ import type { Language } from '../game/types';
 import type { FurniturePreferences } from '../game/furniturePreferences';
 import { getKenneyAssetById } from '../game/kenneyCatalog';
 import { getFurnitureUnlockEntry } from '../game/freePlacementUnlocks';
+import { recommendFurniture } from '../game/roomDesignPlanning';
 import { getCachedKenneyAssetUrl, loadKenneyAssetUrl } from './kenneyAssetUrls';
 
 interface InventoryThumbnailProps {
@@ -169,7 +170,7 @@ export const FurnitureInventoryDrawer: React.FC<FurnitureInventoryDrawerProps> =
   const [selectedOwnership, setSelectedOwnership] = useState<OwnershipFilter>('all');
   const [search, setSearch] = useState('');
   const [roomTag, setRoomTag] = useState('');
-  const [collection, setCollection] = useState<'all' | 'favorites' | 'recent'>('all');
+  const [collection, setCollection] = useState<'recommended' | 'all' | 'favorites' | 'recent'>('recommended');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [page, setPage] = useState({ key: '', limit: 24 });
   const [previewId, setPreviewId] = useState<string | null>(null);
@@ -209,6 +210,7 @@ export const FurnitureInventoryDrawer: React.FC<FurnitureInventoryDrawerProps> =
     () => getOwnershipStats(unlockedAssetIds),
     [unlockedAssetIds]
   );
+  const recommendations = useMemo(() => recommendFurniture(layout, unlockedAssetIds), [layout, unlockedAssetIds]);
 
   const entries = useMemo(() => {
     const result = getInventoryEntries(
@@ -224,8 +226,9 @@ export const FurnitureInventoryDrawer: React.FC<FurnitureInventoryDrawerProps> =
       );
     if (collection === 'favorites') return result.filter((entry) => preferences.favorites.includes(entry.asset.id));
     if (collection === 'recent') return preferences.recent.flatMap((id) => result.filter((entry) => entry.asset.id === id));
+    if (collection === 'recommended') return recommendations.flatMap((id) => result.filter((entry) => entry.asset.id === id));
     return result;
-  }, [layout, selectedCategory, selectedLayer, selectedOwnership, search, roomTag, collection, preferences, unlockedAssetIds]);
+  }, [layout, selectedCategory, selectedLayer, selectedOwnership, search, roomTag, collection, preferences, unlockedAssetIds, recommendations]);
 
   const totalCatalogCount = ownershipStats.totalCount;
   const filterKey = JSON.stringify([selectedCategory, selectedLayer, selectedOwnership, search, roomTag, collection]);
@@ -299,7 +302,7 @@ export const FurnitureInventoryDrawer: React.FC<FurnitureInventoryDrawerProps> =
                 lang === 'tr' ? 'Koltuk, lamba, halı ara…' : 'Search chairs, lamps, rugs…'
               }
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => { setSearch(e.target.value); if (collection === 'recommended') setCollection('all'); }}
               className="min-h-[36px] lg:min-h-[38px] w-full rounded-xl border border-[#cbb699] bg-[#fffdf8] pl-8 pr-7 text-xs text-[#432712] placeholder:text-[#8b735a] focus:border-[#3d7a55] focus:outline-none focus:ring-2 focus:ring-[#3d7a55]/25 lg:pl-9 lg:pr-8"
             />
             {hasSearch && (
@@ -321,7 +324,10 @@ export const FurnitureInventoryDrawer: React.FC<FurnitureInventoryDrawerProps> =
             <select
               id={categoryId}
               value={selectedCategory}
-              onChange={(e) => setSelectedCategory(e.target.value as 'all' | 'media' | AssetCategory)}
+              onChange={(e) => {
+                setSelectedCategory(e.target.value as 'all' | 'media' | AssetCategory);
+                if (collection === 'recommended') setCollection('all');
+              }}
               className="min-h-[36px] lg:min-h-[38px] w-full rounded-xl border border-[#cbb699] bg-[#fffdf8] px-2 text-xs font-semibold text-[#432712] focus:border-[#3d7a55] focus:outline-none focus:ring-2 focus:ring-[#3d7a55]/25 lg:px-2.5"
             >
               <option value="all">
@@ -349,7 +355,10 @@ export const FurnitureInventoryDrawer: React.FC<FurnitureInventoryDrawerProps> =
             ['media', Tv, lang === 'tr' ? 'TV ve elektronik' : 'TV & tech'],
           ] as const).map(([category, Icon, label]) => (
             <button key={category} type="button" aria-pressed={selectedCategory === category}
-              onClick={() => setSelectedCategory(selectedCategory === category ? 'all' : category)}
+              onClick={() => {
+                setSelectedCategory(selectedCategory === category ? 'all' : category);
+                if (collection === 'recommended') setCollection('all');
+              }}
               className="flex shrink-0 items-center gap-1 rounded-xl border border-[#cbb699] bg-[#fffdf8] px-2.5 py-1.5 text-xs font-bold aria-pressed:bg-[#3d7a55] aria-pressed:text-white">
               <Icon className="h-4 w-4" aria-hidden="true" />{label}
             </button>
@@ -358,6 +367,7 @@ export const FurnitureInventoryDrawer: React.FC<FurnitureInventoryDrawerProps> =
         <div className="flex gap-1.5 overflow-x-auto no-scrollbar" role="group"
           aria-label={lang === 'tr' ? 'Koleksiyon' : 'Collection'}>
           {([
+            ['recommended', Sparkles, lang === 'tr' ? 'Bu oda' : 'For this room'],
             ['all', null, lang === 'tr' ? 'Tümü' : 'All'],
             ['favorites', Star, lang === 'tr' ? 'Favoriler' : 'Favorites'],
             ['recent', Clock3, lang === 'tr' ? 'Son kullanılan' : 'Recently used'],
@@ -374,7 +384,10 @@ export const FurnitureInventoryDrawer: React.FC<FurnitureInventoryDrawerProps> =
         </div>
 
         <div className={`${filtersOpen ? 'flex' : 'hidden'} flex-col gap-1.5 lg:flex`}>
-          <select value={roomTag} onChange={(e) => setRoomTag(e.target.value)}
+          <select value={roomTag} onChange={(e) => {
+            setRoomTag(e.target.value);
+            if (collection === 'recommended') setCollection('all');
+          }}
             aria-label={lang === 'tr' ? 'Odaya göre filtrele' : 'Filter by room'}
             className="ml-auto shrink-0 rounded-lg border border-[#cbb699] bg-[#fffdf8] px-2 text-xs">
             {[

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   computeRoomShellGeometry,
   computeSpriteRenderRect,
@@ -25,6 +25,8 @@ import type {
 } from '../game/freePlacementTypes';
 import { getKenneyAssetById } from '../game/kenneyCatalog';
 import { ROOM_FINISHES, validFinishIndex } from '../game/freeRoomFinishes';
+import { cameraViewport, createViewedRoom, DEFAULT_ROOM_CAMERA, type RoomCamera } from '../game/roomCamera';
+import { useRoomCameraGestures } from './useRoomCameraGestures';
 import {
   getCachedKenneyAssetUrl,
   loadKenneyAssetUrl,
@@ -51,6 +53,8 @@ export interface RenderedItemReport {
 
 export interface FreeRoomCanvasProps {
   layout: RoomLayoutState;
+  camera?: RoomCamera;
+  onCameraChange?: Dispatch<SetStateAction<RoomCamera>>;
   /** Fixed pixel width override; defaults to responsive container width. */
   width?: number;
   /** Fixed pixel height override; defaults to responsive container height. */
@@ -67,6 +71,7 @@ export interface FreeRoomCanvasProps {
   preview?: ActivePlacementPreview | null;
   /** Locks touch scrolling and shows grabbing cursor while actively dragging. */
   isDragging?: boolean;
+  isPlacing?: boolean;
   /** Optional callback fired when an asset fails to resolve or load. */
   onMissingAsset?: (event: MissingAssetEvent) => void;
   /** Optional callback reporting resolved render metrics after layout/asset updates. */
@@ -112,6 +117,8 @@ function instanceKey(instance: PlacedFurnitureInstance, resolvedDir: KenneyDirec
 
 export const FreeRoomCanvas: React.FC<FreeRoomCanvasProps> = ({
   layout,
+  camera,
+  onCameraChange,
   width,
   height,
   wallHeightTiles = DEFAULT_WALL_HEIGHT_TILES,
@@ -121,6 +128,7 @@ export const FreeRoomCanvas: React.FC<FreeRoomCanvasProps> = ({
   selectedInstanceId = null,
   preview = null,
   isDragging = false,
+  isPlacing = false,
   onMissingAsset,
   onRenderReport,
   onViewportChange,
@@ -132,6 +140,14 @@ export const FreeRoomCanvas: React.FC<FreeRoomCanvasProps> = ({
   className = '',
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const pendingTouch = useRef<{ id: number; x: number; y: number } | null>(null);
+  const gestures = useRoomCameraGestures(containerRef, camera, onCameraChange, () => {
+    pendingTouch.current = null;
+    onCanvasPointerCancel?.();
+  }, isDragging || isPlacing);
+  const rotation = camera?.rotation ?? 0;
+  const viewedLayout = useMemo(() => createViewedRoom(layout, rotation), [layout, rotation]);
+  const originalById = useMemo(() => new Map(layout.items.map((item) => [item.instanceId, item])), [layout.items]);
   const [measuredSize, setMeasuredSize] = useState<{ w: number; h: number }>({
     w: width ?? 960,
     h: height ?? 640,
@@ -168,31 +184,32 @@ export const FreeRoomCanvas: React.FC<FreeRoomCanvasProps> = ({
   const canvasH = Math.max(120, height ?? measuredSize.h);
 
   const viewport = useMemo(() => {
-    if (layout.gridCols <= 0 || layout.gridRows <= 0) return null;
-    return createResponsiveViewport(layout, canvasW, canvasH, {
+    if (viewedLayout.gridCols <= 0 || viewedLayout.gridRows <= 0) return null;
+    const base = createResponsiveViewport(viewedLayout, canvasW, canvasH, {
       paddingRatio,
       wallHeightTiles,
     });
-  }, [layout, canvasW, canvasH, paddingRatio, wallHeightTiles]);
+    return cameraViewport(base, canvasW, canvasH, camera ?? DEFAULT_ROOM_CAMERA);
+  }, [viewedLayout, canvasW, canvasH, paddingRatio, wallHeightTiles, camera]);
 
   useEffect(() => {
     onViewportChange?.(viewport);
   }, [viewport, onViewportChange]);
 
-  const orderedInstances = useMemo(() => sortPlacedInstancesForRender(layout), [layout]);
+  const orderedInstances = useMemo(() => sortPlacedInstancesForRender(viewedLayout), [viewedLayout]);
 
   const itemsById = useMemo(() => {
     const map = new Map<string, PlacedFurnitureInstance>();
-    for (const item of layout.items) {
+    for (const item of viewedLayout.items) {
       map.set(item.instanceId, item);
     }
     return map;
-  }, [layout.items]);
+  }, [viewedLayout.items]);
 
   const previewInstances = useMemo<PlacedFurnitureInstance[]>(() => {
     if (!preview) return [];
-    return [preview.candidate, ...preview.children];
-  }, [preview]);
+    return createViewedRoom({ ...layout, items: [preview.candidate, ...preview.children] }, rotation).items;
+  }, [preview, layout, rotation]);
 
   // Lazily resolve only the PNG directions actually used by the current layout + preview.
   useEffect(() => {
@@ -321,11 +338,11 @@ export const FreeRoomCanvas: React.FC<FreeRoomCanvasProps> = ({
     const out: HitTestableRenderEntry[] = [];
     for (const entry of renderEntries) {
       if (entry.asset && entry.rect) {
-        out.push({ instance: entry.inst, asset: entry.asset, rect: entry.rect });
+        out.push({ instance: originalById.get(entry.inst.instanceId) ?? entry.inst, asset: entry.asset, rect: entry.rect });
       }
     }
     return out;
-  }, [renderEntries]);
+  }, [renderEntries, originalById]);
 
   const movingIds = useMemo(() => {
     const set = new Set<string>();
@@ -339,7 +356,7 @@ export const FreeRoomCanvas: React.FC<FreeRoomCanvasProps> = ({
   const previewRenderEntries = useMemo(() => {
     if (!viewport || !preview) return [];
     const previewParentMap = new Map<string, PlacedFurnitureInstance>();
-    previewParentMap.set(preview.candidate.instanceId, preview.candidate);
+    for (const item of previewInstances) previewParentMap.set(item.instanceId, item);
 
     return previewInstances.map((inst) => {
       const asset = getKenneyAssetById(inst.assetId);
@@ -415,8 +432,9 @@ export const FreeRoomCanvas: React.FC<FreeRoomCanvasProps> = ({
       data-room-id={layout.roomId}
       data-selected-id={selectedInstanceId ?? ''}
       data-preview-valid={preview ? (preview.valid ? 'true' : 'false') : ''}
+      {...gestures}
       className={`relative overflow-hidden select-none bg-[radial-gradient(ellipse_92%_82%_at_50%_46%,#faf4ea_0%,#efe6d8_66%,#e3d5c1_100%)] ${
-        isDragging ? 'cursor-grabbing touch-none' : onCanvasPointerDown ? 'cursor-pointer' : ''
+        camera?.panMode ? 'cursor-grab touch-none' : isDragging ? 'cursor-grabbing touch-none' : onCanvasPointerDown ? 'cursor-pointer touch-none' : ''
       } ${className}`}
       style={{
         width: width ?? '100%',
@@ -427,6 +445,10 @@ export const FreeRoomCanvas: React.FC<FreeRoomCanvasProps> = ({
           ? (ev) => {
               const el = containerRef.current;
               if (!el) return;
+              if (isPlacing && ev.pointerType === 'touch') {
+                pendingTouch.current = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
+                return;
+              }
               onCanvasPointerDown(ev, {
                 viewport,
                 containerRect: el.getBoundingClientRect(),
@@ -447,19 +469,20 @@ export const FreeRoomCanvas: React.FC<FreeRoomCanvasProps> = ({
             }
           : undefined
       }
-      onPointerUp={
-        onCanvasPointerUp
-          ? (ev) => {
-              const el = containerRef.current;
-              if (!el) return;
-              onCanvasPointerUp(ev, {
-                viewport,
-                containerRect: el.getBoundingClientRect(),
-              });
-            }
-          : undefined
-      }
-      onPointerCancel={onCanvasPointerCancel}
+      onPointerUp={(ev) => {
+        const el = containerRef.current;
+        if (!el) return;
+        const containerRect = el.getBoundingClientRect();
+        const touch = pendingTouch.current;
+        if (touch?.id === ev.pointerId) {
+          pendingTouch.current = null;
+          if (isPlacing && Math.hypot(ev.clientX - touch.x, ev.clientY - touch.y) <= 12) {
+            onCanvasPointerDown?.(ev, { viewport, containerRect, hitEntries });
+          }
+        }
+        onCanvasPointerUp?.(ev, { viewport, containerRect });
+      }}
+      onPointerCancel={() => { pendingTouch.current = null; onCanvasPointerCancel?.(); }}
     >
       {/* Isometric room shell: two back walls + floor diamond + subtle grid */}
       <svg

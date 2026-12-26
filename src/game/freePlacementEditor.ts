@@ -627,6 +627,7 @@ export interface ResolveCandidateParams {
   exclusionZones?: readonly ExclusionZone[];
   now?: number;
   resolveAsset?: (assetId: string) => KenneyAssetDef | undefined;
+  allowedWallSides?: readonly WallSide[];
 }
 
 /**
@@ -663,27 +664,27 @@ export function resolvePointerCandidate(params: ResolveCandidateParams): PlacedF
       ? existingInstance.direction
       : getDefaultAssetDirection(asset));
 
-  // Wall-mounted items snap to nearest back wall when dragged close to x≈0 or z≈0,
-  // and remain unsnapped away from walls so the engine explicitly reports NOT_ON_WALL.
+  // Snap to the nearest of the four room walls.
   if (asset.layer === 'wall') {
-    const distLeft = Math.abs(worldX);
-    const distRight = Math.abs(worldZ);
-    const nearLeft = distLeft <= WALL_SNAP_CAPTURE_DISTANCE;
-    const nearRight = distRight <= WALL_SNAP_CAPTURE_DISTANCE;
+    const allWalls: { side: WallSide; distance: number; direction: KenneyDirection }[] = [
+      { side: 'back_left', distance: Math.abs(worldX), direction: 'SE' },
+      { side: 'back_right', distance: Math.abs(worldZ), direction: 'SW' },
+      { side: 'front_left', distance: Math.abs(worldX - layout.gridCols), direction: 'NW' },
+      { side: 'front_right', distance: Math.abs(worldZ - layout.gridRows), direction: 'NE' },
+    ];
+    const walls = allWalls.filter((wall) => !params.allowedWallSides || params.allowedWallSides.includes(wall.side));
+    walls.sort((a, b) => a.distance - b.distance);
+    const nearest = walls[0];
     const elev = existingInstance?.elevation ?? DEFAULT_NEW_WALL_ELEVATION;
 
-    if (nearLeft || nearRight) {
-      const wallSide: WallSide =
-        nearLeft && nearRight ? (distLeft <= distRight ? 'back_left' : 'back_right') : nearLeft ? 'back_left' : 'back_right';
-      const preferredWallDir: KenneyDirection = wallSide === 'back_left' ? 'SE' : 'SW';
-      const direction = chooseSafeDirection(asset, preferredWallDir);
-
-      if (wallSide === 'back_left') {
+    if (nearest && nearest.distance <= WALL_SNAP_CAPTURE_DISTANCE) {
+      const direction = chooseSafeDirection(asset, nearest.direction);
+      if (nearest.side === 'back_left' || nearest.side === 'front_left') {
         return {
           instanceId,
           assetId: asset.id,
           direction,
-          x: 0,
+          x: nearest.side === 'back_left' ? 0 : layout.gridCols,
           z: snapCoordinate(clamp(worldZ, -0.5, layout.gridRows + 0.5), snapStep),
           elevation: elev,
           addedAt,
@@ -694,7 +695,7 @@ export function resolvePointerCandidate(params: ResolveCandidateParams): PlacedF
         assetId: asset.id,
         direction,
         x: snapCoordinate(clamp(worldX, -0.5, layout.gridCols + 0.5), snapStep),
-        z: 0,
+        z: nearest.side === 'back_right' ? 0 : layout.gridRows,
         elevation: elev,
         addedAt,
       };
@@ -704,8 +705,8 @@ export function resolvePointerCandidate(params: ResolveCandidateParams): PlacedF
       instanceId,
       assetId: asset.id,
       direction: chooseSafeDirection(asset, requestedDirection),
-      x: snapCoordinate(worldX, snapStep),
-      z: snapCoordinate(worldZ, snapStep),
+      x: snapCoordinate(params.allowedWallSides ? clamp(worldX, .25, layout.gridCols - .25) : worldX, snapStep),
+      z: snapCoordinate(params.allowedWallSides ? clamp(worldZ, .25, layout.gridRows - .25) : worldZ, snapStep),
       elevation: elev,
       addedAt,
     };

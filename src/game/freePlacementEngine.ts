@@ -74,7 +74,8 @@ export interface ScreenPoint2D {
   y: number;
 }
 
-export type WallSide = 'back_left' | 'back_right';
+export type WallSide = 'back_left' | 'back_right' | 'front_left' | 'front_right';
+type RoomDimensions = Pick<RoomLayoutState, 'gridCols' | 'gridRows'>;
 
 export interface FreeIsoViewportConfig {
   /** Screen X pixel coordinate of logical world origin `(0, 0, 0)` (back corner). */
@@ -355,11 +356,14 @@ export function wallToWorldPoint(
   wallSide: WallSide,
   u: number,
   elevation: number,
-  inwardOffset = 0
+  inwardOffset = 0,
+  room?: RoomDimensions
 ): WorldPoint3D {
   if (wallSide === 'back_left') {
     return { x: inwardOffset, z: u, y: elevation };
   }
+  if (wallSide === 'front_left') return { x: (room?.gridCols ?? 0) - inwardOffset, z: u, y: elevation };
+  if (wallSide === 'front_right') return { x: u, z: (room?.gridRows ?? 0) - inwardOffset, y: elevation };
   return { x: u, z: inwardOffset, y: elevation };
 }
 
@@ -371,15 +375,22 @@ export function getWallSideForCoordinate(
   x: number,
   z: number,
   wallTolerance = DEFAULT_WALL_TOLERANCE,
-  preferredWall: WallSide = 'back_left'
+  preferredWall: WallSide = 'back_left',
+  room?: RoomDimensions
 ): WallSide | null {
   if (!isFiniteNumber(x) || !isFiniteNumber(z)) return null;
-  const nearLeft = Math.abs(x) <= wallTolerance + SPATIAL_EPSILON;
-  const nearRight = Math.abs(z) <= wallTolerance + SPATIAL_EPSILON;
-  if (nearLeft && nearRight) return preferredWall;
-  if (nearLeft) return 'back_left';
-  if (nearRight) return 'back_right';
-  return null;
+  const allWalls: { side: WallSide; distance: number }[] = [
+    { side: 'back_left', distance: Math.abs(x) },
+    { side: 'back_right', distance: Math.abs(z) },
+    ...(room ? [
+      { side: 'front_left' as const, distance: Math.abs(x - room.gridCols) },
+      { side: 'front_right' as const, distance: Math.abs(z - room.gridRows) },
+    ] : []),
+  ];
+  const walls = allWalls.filter((wall) => wall.distance <= wallTolerance + SPATIAL_EPSILON);
+  walls.sort((a, b) => Math.abs(a.distance - b.distance) > SPATIAL_EPSILON
+    ? a.distance - b.distance : Number(b.side === preferredWall) - Number(a.side === preferredWall));
+  return walls[0]?.side ?? null;
 }
 
 /**
@@ -547,17 +558,20 @@ export function getInstanceBounds(
 export function getWallPlacementBounds(
   instance: Pick<PlacedFurnitureInstance, 'x' | 'z' | 'elevation' | 'direction'>,
   asset: Pick<KenneyAssetDef, 'footprint'>,
-  wallTolerance = DEFAULT_WALL_TOLERANCE
+  wallTolerance = DEFAULT_WALL_TOLERANCE,
+  room?: RoomDimensions
 ): WallPlacementBounds | null {
-  // At exact corner (0,0), orient based on facing direction: NE/SW along back_right, SE/NW along back_left
-  const preferredWall: WallSide =
-    instance.direction === 'NE' || instance.direction === 'SW' ? 'back_right' : 'back_left';
-  const wallSide = getWallSideForCoordinate(instance.x, instance.z, wallTolerance, preferredWall);
+  const preferredWall: WallSide = room
+    ? instance.direction === 'NE' && Math.abs(instance.z) <= wallTolerance ? 'back_right'
+      : instance.direction === 'NW' && Math.abs(instance.x) <= wallTolerance ? 'back_left'
+      : ({ SE: 'back_left', SW: 'back_right', NW: 'front_left', NE: 'front_right' } as const)[instance.direction]
+    : instance.direction === 'NE' || instance.direction === 'SW' ? 'back_right' : 'back_left';
+  const wallSide = getWallSideForCoordinate(instance.x, instance.z, wallTolerance, preferredWall, room);
   if (!wallSide) return null;
 
   const span = asset.footprint.widthTiles;
   const thickness = asset.footprint.depthTiles;
-  const u = wallSide === 'back_left' ? instance.z : instance.x;
+  const u = wallSide === 'back_left' || wallSide === 'front_left' ? instance.z : instance.x;
   const elev = instance.elevation ?? 0;
 
   return {
@@ -835,18 +849,20 @@ export function validateInstancePlacement(
     const wallBounds = getWallPlacementBounds(
       { x: candidate.x, z: candidate.z, elevation: elev, direction: geoDir },
       asset,
-      wallTolerance
+      wallTolerance,
+      layout
     );
     if (!wallBounds) {
       errors.push({
         reason: 'NOT_ON_WALL',
         instanceId: candidate.instanceId,
-        message: `Wall item "${candidate.instanceId}" must lie along back_left (x≈0) or back_right (z≈0) wall.`,
+        message: `Wall item "${candidate.instanceId}" must lie along a room wall.`,
       });
       return { valid: false, errors };
     }
 
-    const wallLength = wallBounds.wallSide === 'back_left' ? layout.gridRows : layout.gridCols;
+    const wallLength = wallBounds.wallSide === 'back_left' || wallBounds.wallSide === 'front_left'
+      ? layout.gridRows : layout.gridCols;
     if (wallBounds.minU < -SPATIAL_EPSILON || wallBounds.maxU > wallLength + SPATIAL_EPSILON) {
       errors.push({
         reason: 'OUT_OF_BOUNDS',
@@ -888,7 +904,7 @@ export function validateInstancePlacement(
     for (const other of itemsById.values()) {
       const otherAsset = resolveAsset(other.assetId);
       if (!otherAsset || otherAsset.layer !== 'wall') continue;
-      const otherWall = getWallPlacementBounds(other, otherAsset, wallTolerance);
+      const otherWall = getWallPlacementBounds(other, otherAsset, wallTolerance, layout);
       if (!otherWall || otherWall.wallSide !== wallBounds.wallSide) continue;
       if (
         rectsOverlap2D(

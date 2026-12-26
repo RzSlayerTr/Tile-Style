@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Camera,
   Download,
+  Ellipsis,
   Grid,
   LayoutTemplate,
   Lock,
@@ -17,6 +18,7 @@ import {
   Sparkles,
   Undo2,
   Redo2,
+  WandSparkles,
   X,
   XCircle,
 } from 'lucide-react';
@@ -31,7 +33,6 @@ import {
 import {
   DEFAULT_WALL_HEIGHT_TILES,
   moveFurnitureInstance,
-  screenToWorldFloor,
   type FreeIsoViewportConfig,
 } from '../game/freePlacementEngine';
 import {
@@ -74,6 +75,9 @@ import { FreeRoomCanvas, type MissingAssetEvent } from './FreeRoomCanvas';
 import { FurnitureInventoryDrawer } from './FurnitureInventoryDrawer';
 import { PlacementActionBar } from './PlacementActionBar';
 import { RoomTemplatesModal } from './RoomTemplatesModal';
+import { RoomCameraControls } from './RoomCameraControls';
+import { RoomArrangementModal } from './RoomArrangementModal';
+import { DEFAULT_ROOM_CAMERA, screenToRoomFloor, visibleWallSides } from '../game/roomCamera';
 
 function getDefaultLayoutForRoom(roomId: string): RoomLayoutState {
   if (roomId === 'preview_showcase_6x6') return createShowcaseDemoScene();
@@ -205,7 +209,10 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
   const [showGuides, setShowGuides] = useState<boolean>(false);
   const [finishesOpen, setFinishesOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [arrangementOpen, setArrangementOpen] = useState(false);
   const [finePlacement, setFinePlacement] = useState(false);
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  const [camera, setCamera] = useState(DEFAULT_ROOM_CAMERA);
   const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [mobileInventoryOpen, setMobileInventoryOpen] = useState<boolean>(false);
@@ -304,6 +311,9 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
     setPendingAction(null);
     setConfirmResetOpen(false);
     setTemplatesOpen(false);
+    setArrangementOpen(false);
+    setMobileToolsOpen(false);
+    setCamera(DEFAULT_ROOM_CAMERA);
     setRoomAccessPanelOpen(false);
     setMobileInventoryOpen(false);
     setHasUnsavedChanges(false);
@@ -462,6 +472,9 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
       setPlacingAssetId(null);
       setConfirmResetOpen(false);
       setTemplatesOpen(false);
+      setArrangementOpen(false);
+      setMobileToolsOpen(false);
+      setCamera(DEFAULT_ROOM_CAMERA);
       setRoomAccessPanelOpen(false);
       setPendingAction(null);
       setHasUnsavedChanges(false);
@@ -601,9 +614,9 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
       const asset = getKenneyAssetById(drag.assetId);
       if (!asset) return null;
 
-      const world = screenToWorldFloor(
+      const world = screenToRoomFloor(
         { x: clientX - rect.left, y: clientY - rect.top },
-        vp
+        vp, layoutRef.current, camera.rotation
       );
       const existing =
         drag.mode === 'move' && drag.instanceId
@@ -617,6 +630,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
         worldZ: world.z + drag.grabOffsetZ,
         mode: drag.mode,
         existingInstance: existing,
+        allowedWallSides: visibleWallSides(camera.rotation),
         snapStep: finePlacement ? 0.1 : 0.25,
         wallHeightTiles: DEFAULT_WALL_HEIGHT_TILES,
         now: Date.now(),
@@ -630,7 +644,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
       setPreview(nextPreview);
       return nextPreview;
     },
-    [lang, finePlacement]
+    [lang, finePlacement, camera.rotation]
   );
 
   const finishDrag = useCallback(
@@ -793,6 +807,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
         return;
       }
       setSelectedInstanceId(null);
+      setCamera((current) => current.panMode ? { ...current, panMode: false } : current);
       setPlacingAssetId(assetId);
       setPreview(null);
       setMobileInventoryOpen(false);
@@ -841,9 +856,9 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
         }
         const asset = getKenneyAssetById(placingAssetId);
         if (!asset) return;
-        const world = screenToWorldFloor(
+        const world = screenToRoomFloor(
           { x: ev.clientX - info.containerRect.left, y: ev.clientY - info.containerRect.top },
-          info.viewport
+          info.viewport, layoutRef.current, camera.rotation
         );
         const candidate = resolvePointerCandidate({
           layout: layoutRef.current,
@@ -851,6 +866,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
           worldX: world.x,
           worldZ: world.z,
           mode: 'new',
+          allowedWallSides: visibleWallSides(camera.rotation),
           snapStep: finePlacement ? 0.1 : 0.25,
           wallHeightTiles: DEFAULT_WALL_HEIGHT_TILES,
           now: Date.now(),
@@ -900,7 +916,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
       }
 
       setSelectedInstanceId(picked.instanceId);
-      const world = screenToWorldFloor(localPt, info.viewport);
+      const world = screenToRoomFloor(localPt, info.viewport, layoutRef.current, camera.rotation);
       const drag: ActiveDragState = {
         mode: 'move',
         assetId: picked.assetId,
@@ -915,7 +931,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
       dragRef.current = drag;
       setIsDragging(true);
     },
-    [lang, placingAssetId, saveLayoutIfAllowed, showNotice, finePlacement]
+    [lang, placingAssetId, saveLayoutIfAllowed, showNotice, finePlacement, camera.rotation]
   );
 
   const handleCanvasPointerMove = useCallback(
@@ -926,9 +942,9 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
       if (dragRef.current || !placingAssetId) return;
       const asset = getKenneyAssetById(placingAssetId);
       if (!asset) return;
-      const world = screenToWorldFloor(
+      const world = screenToRoomFloor(
         { x: ev.clientX - info.containerRect.left, y: ev.clientY - info.containerRect.top },
-        info.viewport
+        info.viewport, layoutRef.current, camera.rotation
       );
       const candidate = resolvePointerCandidate({
         layout: layoutRef.current,
@@ -936,6 +952,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
         worldX: world.x,
         worldZ: world.z,
         mode: 'new',
+        allowedWallSides: visibleWallSides(camera.rotation),
       snapStep: finePlacement ? 0.1 : 0.25,
         wallHeightTiles: DEFAULT_WALL_HEIGHT_TILES,
         now: Date.now(),
@@ -948,7 +965,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
         })
       );
     },
-    [lang, placingAssetId, finePlacement]
+    [lang, placingAssetId, finePlacement, camera.rotation]
   );
 
   const handleRotate = useCallback(
@@ -1052,8 +1069,8 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.defaultPrevented) return;
-      if (templatesOpen) {
-        if (ev.key === 'Escape') setTemplatesOpen(false);
+      if (templatesOpen || arrangementOpen) {
+        if (ev.key === 'Escape') { setTemplatesOpen(false); setArrangementOpen(false); }
         return;
       }
       if (photo && ev.key !== 'Escape') return;
@@ -1072,7 +1089,9 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
         return;
       }
       if (ev.key === 'Escape') {
-        if (photo) {
+        if (mobileToolsOpen) {
+          setMobileToolsOpen(false);
+        } else if (photo) {
           setPhoto(null);
         } else if (pendingAction) {
           setPendingAction(null);
@@ -1107,6 +1126,8 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
     pendingAction,
     photo,
     templatesOpen,
+    arrangementOpen,
+    mobileToolsOpen,
     selectedInstanceId,
     isDragging,
     placingAssetId,
@@ -1196,7 +1217,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
       }`}
     >
       {/* Compact Scandinavian workspace toolbar: 2 crisp rows on mobile, 1 unified row on desktop */}
-      <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-b border-[#cbb699] bg-gradient-to-b from-[#fffdf8] to-[#f7ecdc] px-3 py-2 shadow-[0_2px_10px_rgba(67,39,18,0.06)] sm:px-4">
+      <header className="relative z-40 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-b border-[#cbb699] bg-gradient-to-b from-[#fffdf8] to-[#f7ecdc] px-3 py-2 shadow-[0_2px_10px_rgba(67,39,18,0.06)] sm:px-4">
         <div className="flex w-full min-w-0 items-center gap-1.5 sm:w-auto sm:gap-2.5">
           {onExit && (
             <button
@@ -1361,11 +1382,18 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
               className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-xl border border-[#c7b090] bg-[#fffdf8] disabled:opacity-40">
               <LayoutTemplate className="h-4 w-4" aria-hidden="true" />
             </button>
+            <button type="button" onClick={() => setArrangementOpen(true)}
+              disabled={isDragging || Boolean(placingAssetId)}
+              aria-label={lang === 'tr' ? 'Yerleşim önerisi' : 'Arrangement proposal'}
+              title={lang === 'tr' ? 'Yerleşim önerisi' : 'Arrangement proposal'}
+              className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-xl border border-[#c7b090] bg-[#fffdf8] disabled:opacity-40">
+              <WandSparkles className="h-4 w-4" aria-hidden="true" />
+            </button>
             <button type="button" onClick={() => setFinePlacement((fine) => !fine)}
               aria-pressed={finePlacement}
               aria-label={lang === 'tr' ? 'Hassas yerleşim' : 'Fine placement'}
               title={lang === 'tr' ? 'Hassas yerleşim' : 'Fine placement'}
-              className={`flex min-h-[34px] items-center gap-1 rounded-xl border border-[#c7b090] px-2 text-xs font-bold ${finePlacement ? 'bg-[#3d7a55] text-white' : 'bg-[#fffdf8] text-[#432712]'}`}>
+              className={`hidden min-h-[34px] items-center gap-1 rounded-xl border border-[#c7b090] px-2 text-xs font-bold sm:flex ${finePlacement ? 'bg-[#3d7a55] text-white' : 'bg-[#fffdf8] text-[#432712]'}`}>
               <Move className="h-4 w-4" aria-hidden="true" /><span className="hidden sm:inline">{lang === 'tr' ? 'Hassas' : 'Fine'}</span>
             </button>
             <button type="button" onClick={() => void handlePhoto()} disabled={photoBusy || isDragging || Boolean(placingAsset)}
@@ -1381,7 +1409,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
               aria-pressed={showGuides}
               aria-label={lang === 'tr' ? 'Kılavuz' : 'Guides'}
               title={lang === 'tr' ? 'Kılavuz' : 'Guides'}
-              className={`flex min-h-[34px] sm:min-h-[38px] shrink-0 items-center gap-1 sm:gap-1.5 whitespace-nowrap rounded-xl border px-2 sm:px-2.5 text-[11px] sm:text-xs font-bold transition cursor-pointer ${
+              className={`hidden min-h-[34px] sm:min-h-[38px] shrink-0 items-center gap-1 sm:gap-1.5 whitespace-nowrap rounded-xl border px-2 sm:px-2.5 text-[11px] sm:text-xs font-bold transition cursor-pointer sm:flex ${
                 showGuides
                   ? 'border-[#285238] bg-[#3d7a55] text-[#fffdf8]'
                   : 'border-[#c7b090] bg-[#fffdf8] text-[#432712] hover:bg-[#f2e6d4]'
@@ -1417,12 +1445,17 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
                 onClick={() => setConfirmResetOpen(true)}
                 aria-label={lang === 'tr' ? 'Oda düzenini sıfırla' : 'Reset room layout'}
                 title={lang === 'tr' ? 'Oda düzenini sıfırla' : 'Reset room layout'}
-                className="flex min-h-[34px] sm:min-h-[38px] shrink-0 items-center gap-1 sm:gap-1.5 whitespace-nowrap rounded-xl border border-[#c7b090] bg-[#fffdf8] px-2 sm:px-2.5 text-[11px] sm:text-xs font-bold text-[#432712] transition hover:bg-[#f2e6d4] cursor-pointer"
+                className="hidden min-h-[34px] sm:min-h-[38px] shrink-0 items-center gap-1 sm:gap-1.5 whitespace-nowrap rounded-xl border border-[#c7b090] bg-[#fffdf8] px-2 sm:px-2.5 text-[11px] sm:text-xs font-bold text-[#432712] transition hover:bg-[#f2e6d4] cursor-pointer sm:flex"
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">{lang === 'tr' ? 'Sıfırla' : 'Reset'}</span>
               </button>
             )}
+            <button type="button" onClick={() => setMobileToolsOpen((open) => !open)} aria-expanded={mobileToolsOpen}
+              aria-label={lang === 'tr' ? 'Diğer araçlar' : 'More tools'}
+              className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-xl border border-[#c7b090] bg-[#fffdf8] sm:hidden">
+              <Ellipsis className="h-4 w-4" />
+            </button>
           </div>
 
           {/* Compact mobile save + placed count status chip (fits cleanly on Row 2) */}
@@ -1447,6 +1480,19 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
             <span>{layout.items.length}</span>
           </span>
         </div>
+        {mobileToolsOpen && (
+          <div className="absolute right-3 top-full z-50 mt-1 w-56 space-y-1 rounded-xl border border-[#c7b090] bg-[#fffdf8] p-2 shadow-lg sm:hidden">
+            <button type="button" aria-pressed={finePlacement} onClick={() => { setFinePlacement((fine) => !fine); setMobileToolsOpen(false); }}
+              className="block min-h-10 w-full rounded-lg px-3 text-left text-sm font-bold aria-pressed:bg-[#dce9d7]">{lang === 'tr' ? 'Hassas yerleşim' : 'Fine placement'}</button>
+            <button type="button" aria-pressed={showGuides} onClick={() => { setShowGuides((guides) => !guides); setMobileToolsOpen(false); }}
+              className="block min-h-10 w-full rounded-lg px-3 text-left text-sm font-bold aria-pressed:bg-[#dce9d7]">{lang === 'tr' ? 'Kılavuz' : 'Guides'}</button>
+            <button type="button" onClick={() => { setConfirmResetOpen(true); setMobileToolsOpen(false); }}
+              className="block min-h-10 w-full rounded-lg px-3 text-left text-sm font-bold text-[#a94232]">{lang === 'tr' ? 'Oda düzenini sıfırla' : 'Reset room layout'}</button>
+            <p className="border-t border-[#e0d1bb] px-3 py-2 text-xs text-[#5c3d24]">{lang === 'tr'
+              ? 'İki parmakla yakınlaştır veya kaydır. El düğmesiyle tek parmakla kaydırabilirsin.'
+              : 'Pinch to zoom or move with two fingers. Use the hand button to pan with one finger.'}</p>
+          </div>
+        )}
       </header>
 
       {finishesOpen && (
@@ -1657,7 +1703,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
 
             {/* Subtle validation / status banner overlaid cleanly at top-center of the canvas area */}
             {liveBannerText && (
-              <div className="pointer-events-none absolute left-3 right-3 top-3 z-20 flex justify-center">
+              <div className="pointer-events-none absolute left-3 right-3 top-14 z-20 flex justify-center">
                 <div
                   role="status"
                   aria-live="polite"
@@ -1680,12 +1726,15 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
 
             <FreeRoomCanvas
               layout={layout}
+              camera={camera}
+              onCameraChange={setCamera}
               paddingRatio={0.09}
               calibration={KENNEY_CALIBRATION_PRESET}
               showDebugGuides={showGuides}
               selectedInstanceId={selectedInstanceId}
               preview={preview}
               isDragging={isDragging}
+              isPlacing={Boolean(placingAssetId)}
               onMissingAsset={handleMissingAsset}
               onViewportChange={handleViewportChange}
               onCanvasPointerDown={handleCanvasPointerDown}
@@ -1693,6 +1742,10 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
               onCanvasPointerCancel={() => finishDrag(true)}
             />
           </div>
+
+          <RoomCameraControls camera={camera} setCamera={setCamera} lang={lang}
+            disabled={isDragging || Boolean(placingAssetId)}
+            onViewChange={() => { setSelectedInstanceId(null); setPreview(null); }} />
 
           {/* Quiet desktop interaction guide when canvas is idle */}
           {!selectedInstance &&
@@ -1702,8 +1755,8 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
               <div className="pointer-events-none absolute bottom-3 left-3 right-3 z-10 hidden justify-center lg:flex">
                 <div className="rounded-xl border border-[#cbb699]/80 bg-[#fffdf8]/88 px-3.5 py-1.5 text-[11px] font-semibold text-[#6c4f37] shadow-xs backdrop-blur-xs">
                   {lang === 'tr'
-                    ? 'Taşımak veya döndürmek için odadaki mobilyaya dokunun · Eklemek için sağdaki katalogdan seçin'
-                    : 'Click any item in the room to move or rotate · Pick furniture from the catalog to add'}
+                    ? 'Mobilyayı seçip taşı · Tekerlekle yaklaştır · Görünüm düğmeleriyle odayı döndür'
+                    : 'Select furniture to move it · Scroll to zoom · Use the view controls to rotate'}
                 </div>
               </div>
             )}
@@ -1794,6 +1847,11 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
           </div>
         )}
       </div>
+      {arrangementOpen && <RoomArrangementModal layout={layout} lang={lang} onClose={() => setArrangementOpen(false)}
+        onApply={(next) => {
+          setLayout(next); setSelectedInstanceId(null); setPreview(null); setArrangementOpen(false);
+          if (saveLayoutIfAllowed(next)) showNotice({ kind: 'success', message: lang === 'tr' ? 'Yerleşim güncellendi.' : 'Arrangement updated.' });
+        }} />}
       {templatesOpen && <RoomTemplatesModal layout={layout} unlocked={unlockedAssetIds} lang={lang}
         onClose={() => setTemplatesOpen(false)} onApply={(next) => {
           setLayout(next);
