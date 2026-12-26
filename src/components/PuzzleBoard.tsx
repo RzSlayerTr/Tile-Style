@@ -1826,7 +1826,7 @@ export function PuzzleBoard({
     <div
       className="relative w-full mx-auto flex flex-col items-center"
       style={{
-        maxWidth: `min(calc(100% - 12px), 392px, calc((100dvh - 318px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * ${boardAspect.toFixed(3)}))`,
+        maxWidth: `min(calc(100% - 12px), 520px, max(180px, calc((100dvh - 360px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * ${boardAspect.toFixed(3)})))`,
       }}
     >
       {level.tutorialTip && !hammerActive && !paintbrushActive && !tutorialFocus && (

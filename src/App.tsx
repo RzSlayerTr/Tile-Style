@@ -2,7 +2,6 @@ import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
-  Camera,
   Check,
   Clock,
   Crown,
@@ -10,12 +9,10 @@ import {
   Hammer,
   Home,
   Infinity as InfinityIcon,
-  LayoutGrid,
   Leaf,
   Link2,
   Lock,
   Map as MapIcon,
-  PaintRoller,
   Paintbrush,
   Play,
   Plus,
@@ -27,7 +24,6 @@ import {
   Shuffle,
   Snowflake,
   Sparkles,
-  SplitSquareHorizontal,
   Star,
   Trophy,
   X,
@@ -36,15 +32,10 @@ import { gameAudio } from './game/audio';
 import {
   GEM_META,
   HOUSES,
+  ROOMS,
   LEVELS,
   getFurnitureById,
-  getHouseById,
-  getHouseSlotIds,
   getLevelByIndex,
-  getRoomById,
-  isHouseComplete,
-  isHouseUnlocked,
-  isRoomComplete,
 } from './game/catalog';
 import {
   BonusLevelDef,
@@ -111,7 +102,6 @@ import {
   unlockAchievements,
   updateEndlessRecord,
   updateEndlessStats,
-  updateRoomSurface,
 } from './game/storage';
 import {
   EndlessChallenge,
@@ -126,18 +116,11 @@ import {
   getEndlessPhaseInfo,
 } from './game/endlessMode';
 import {
-  createDefaultLayoutForMappedRoom,
-  getLockedSupportedFreeRoomInfos,
-  getSupportedFreeRoomMappings,
-  getUnsupportedFreeRoomInfos,
-  toEditorRoomPresets,
   type EditorExitGuardState,
   type FreeRoomMappingEntry,
 } from './game/freePlacementIntegration';
 import {
   canLeaveFreeDesignDirectly,
-  computeOpenClassicDecorationState,
-  computeOpenFreeDesignState,
   isBottomNavVisible,
   isHomeTabHighlighted,
 } from './game/freePlacementNavigation';
@@ -145,7 +128,8 @@ import {
   buildFreeDesignUnlockNotification,
   detectProgressionUnlockTransition,
 } from './game/freePlacementNotifications';
-import { createEmptyEditorRoom } from './game/freePlacementEditor';
+import { createFreeHomeLayout, getAvailableFreeHomeMappings, getFreeHomeRooms, legacyHomeRoomId, resolveFreeHomeRoom } from './game/freeHomeRooms';
+import { KENNEY_CATALOG } from './game/kenneyCatalog';
 import {
   deriveUnlockedKenneyAssets,
   type NewlyUnlockedFurnitureItem,
@@ -158,13 +142,11 @@ import {
   ConveyorDef,
   CrateState,
   ElementType,
-  FurnitureSlotDef,
   GameMode,
   GameOutcome,
   IntroMechanic,
   LevelObjectiveProgress,
   PersistedProgress,
-  RoomSurfacePref,
   StoneState,
   Tile,
   ViewMode,
@@ -174,7 +156,6 @@ import type { ChallengeHubTab } from './components/ChallengeHubModal';
 import { FurnitureArt } from './components/FurnitureArt';
 import {
   EndlessSummaryModal,
-  HouseCompleteModal,
   LevelWinModal,
   OutOfMovesModal,
   PreLevelBriefModal,
@@ -192,9 +173,6 @@ import {
 } from './components/MechanicTutorialOverlay';
 import { MechanicGuideModal } from './components/MechanicGuideModal';
 
-const BeforeAfterModal = lazy(() =>
-  import('./components/BeforeAfterModal').then((m) => ({ default: m.BeforeAfterModal }))
-);
 const ChallengeHubModal = lazy(() =>
   import('./components/ChallengeHubModal').then((m) => ({ default: m.ChallengeHubModal }))
 );
@@ -203,15 +181,6 @@ const LevelMapModal = lazy(() =>
 );
 const LoginCalendarModal = lazy(() =>
   import('./components/LoginCalendarModal').then((m) => ({ default: m.LoginCalendarModal }))
-);
-const RoomScene = lazy(() =>
-  import('./components/RoomScene').then((m) => ({ default: m.RoomScene }))
-);
-const StyleDrawer = lazy(() =>
-  import('./components/StyleDrawer').then((m) => ({ default: m.StyleDrawer }))
-);
-const SurfaceDrawer = lazy(() =>
-  import('./components/SurfaceDrawer').then((m) => ({ default: m.SurfaceDrawer }))
 );
 const FreeRoomEditor = lazy(() =>
   import('./components/FreeRoomEditor').then((m) => ({ default: m.FreeRoomEditor }))
@@ -237,12 +206,10 @@ type ActiveModal =
   | { type: 'map' }
   | { type: 'challenges'; initialTab?: ChallengeHubTab }
   | { type: 'loginCalendar' }
-  | { type: 'beforeAfter'; roomId: string; titleOverride?: string }
   | { type: 'brief'; levelIndex: number; returnTo: 'map' | 'none' }
   | { type: 'win' }
   | { type: 'lost' }
   | { type: 'shop'; returnTo?: 'map' | 'none' }
-  | { type: 'houseComplete'; houseId: string }
   | { type: 'endlessSummary' }
   | { type: 'settings'; returnTo?: 'map' | 'none' };
 
@@ -342,10 +309,6 @@ export default function App() {
       setProgress((prev) => markTutorialCompleted(prev, idToMark));
     }
   }, [activeTutorialId, clearTutorialTimers]);
-  const currentRoom = currentHouse.roomIds.includes(activeRoomId)
-    ? getRoomById(activeRoomId)
-    : getRoomById(currentHouse.roomIds[0]);
-
   const [levelSessionId, setLevelSessionId] = useState<number>(1);
   const [boardBusy, setBoardBusy] = useState<boolean>(false);
   const [grid, setGrid] = useState<(Tile | null)[][]>(() => createInitialGrid(activeBoardDef));
@@ -503,10 +466,6 @@ export default function App() {
   const [timeBonusBanner, setTimeBonusBanner] = useState<number | null>(null);
 
   // Strict single-active modal state machine + My Home presentation controls
-  const [selectedSlot, setSelectedSlot] = useState<FurnitureSlotDef | null>(null);
-  const [surfaceDrawerOpen, setSurfaceDrawerOpen] = useState(false);
-  const [photoMode, setPhotoMode] = useState(false);
-  const [recentlyPlacedId, setRecentlyPlacedId] = useState<string | null>(null);
   const [activeModal, setActiveModal] = useState<ActiveModal>({ type: 'none' });
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [pendingUnlockNotice, setPendingUnlockNotice] = useState<{
@@ -533,7 +492,7 @@ export default function App() {
   );
   const notifiedFreeRoomIdsRef = useRef<Set<string>>(
     new Set(
-      getSupportedFreeRoomMappings(initialProgress.placedStyles)
+      getAvailableFreeHomeMappings(initialProgress)
         .map((m) => m.freeRoomId)
         .filter((id): id is string => Boolean(id))
     )
@@ -632,7 +591,6 @@ export default function App() {
     } else if (
       activeModal.type === 'win' ||
       activeModal.type === 'lost' ||
-      activeModal.type === 'houseComplete' ||
       activeModal.type === 'endlessSummary'
     ) {
       document.body.dataset.state = 'gameover';
@@ -748,12 +706,17 @@ export default function App() {
     prevProgressForUnlockRef.current = progress;
     if (!prev) return;
 
-    const transition = detectProgressionUnlockTransition(
+    const detected = detectProgressionUnlockTransition(
       prev,
       progress,
       notifiedFurnitureIdsRef.current,
       notifiedFreeRoomIdsRef.current
     );
+    const newlyUnlockedRooms = getAvailableFreeHomeMappings(progress).filter(
+      (room) => room.freeRoomId && !notifiedFreeRoomIdsRef.current.has(room.freeRoomId)
+    );
+    const transition = { ...detected, newlyUnlockedRooms,
+      hasNewUnlocks: detected.newlyUnlockedFurniture.length > 0 || newlyUnlockedRooms.length > 0 };
     if (!transition.hasNewUnlocks) return;
 
     for (const item of transition.newlyUnlockedFurniture) {
@@ -794,15 +757,19 @@ export default function App() {
         };
       });
 
-      if (unlockNoticeDismissTimerRef.current !== null) {
-        window.clearTimeout(unlockNoticeDismissTimerRef.current);
-      }
-      unlockNoticeDismissTimerRef.current = window.setTimeout(() => {
-        unlockNoticeDismissTimerRef.current = null;
-        setPendingUnlockNotice(null);
-      }, 7200);
     }, 140);
   }, [progress]);
+
+  // Keep rewards queued while a result, tutorial or other dialog owns the screen.
+  useEffect(() => {
+    if (!pendingUnlockNotice || screen !== 'playing' || activeModal.type !== 'none' || activeTutorialId) return;
+    const timer = window.setTimeout(() => setPendingUnlockNotice(null), 7200);
+    unlockNoticeDismissTimerRef.current = timer;
+    return () => {
+      window.clearTimeout(timer);
+      unlockNoticeDismissTimerRef.current = null;
+    };
+  }, [pendingUnlockNotice, screen, activeModal.type, activeTutorialId]);
 
   const toggleLanguage = useCallback(() => {
     gameAudio.playUiToggle();
@@ -1099,14 +1066,6 @@ export default function App() {
     const rewardSummary = [tokenPart, boosterPart].filter(Boolean).join(' · ');
     showToast(`${formatStr(t.loginClaimedToast, { n: res.dayNumber })} (${rewardSummary})`);
   }, [showToast, t.extraMoves, t.hammer, t.loginClaimedToast, t.paintbrush, t.shuffle, t.tokens, todayDateKey, yesterdayDateKey]);
-
-  const handleSurfaceChange = useCallback(
-    (patch: Partial<RoomSurfacePref>) => {
-      gameAudio.playUiToggle();
-      setProgress((prev) => updateRoomSurface(prev, currentRoom.id, patch));
-    },
-    [currentRoom.id]
-  );
 
   const openLevelBrief = useCallback((idx: number, returnTo: 'map' | 'none' = 'none') => {
     gameAudio.playUiToggle();
@@ -1416,16 +1375,10 @@ export default function App() {
           setShowMechanicGuide(false);
         } else if (activeTutorialId) {
           dismissTutorial();
-        } else if (photoMode) {
-          setPhotoMode(false);
-        } else if (surfaceDrawerOpen) {
-          setSurfaceDrawerOpen(false);
-        } else if (hammerActive) {
+                } else if (hammerActive) {
           setHammerActive(false);
         } else if (paintbrushActive) {
           setPaintbrushActive(false);
-        } else if (selectedSlot) {
-          setSelectedSlot(null);
         } else if (activeModal.type === 'brief') {
           setActiveModal(activeModal.returnTo === 'map' ? { type: 'map' } : { type: 'none' });
         } else if (activeModal.type === 'shop' || activeModal.type === 'settings') {
@@ -1433,8 +1386,7 @@ export default function App() {
         } else if (
           activeModal.type === 'map' ||
           activeModal.type === 'challenges' ||
-          activeModal.type === 'loginCalendar' ||
-          activeModal.type === 'beforeAfter'
+          activeModal.type === 'loginCalendar'
         ) {
           setActiveModal({ type: 'none' });
         } else if (
@@ -1458,11 +1410,8 @@ export default function App() {
     activeTutorialId,
     dismissTutorial,
     showMechanicGuide,
-    photoMode,
-    surfaceDrawerOpen,
     hammerActive,
     paintbrushActive,
-    selectedSlot,
     activeModal,
     outcome,
   ]);
@@ -1472,31 +1421,13 @@ export default function App() {
     [progress.discoveredFurnitureIds]
   );
 
-  const unplacedCount = useMemo(
-    () =>
-      progress.discoveredFurnitureIds.filter((id) => progress.placedStyles[id] === undefined)
-        .length,
-    [progress.discoveredFurnitureIds, progress.placedStyles]
-  );
+  const unplacedCount = pendingUnlockNotice?.newlyUnlockedFurniture.length ?? 0;
 
   const totalStarsEarned = useMemo(
     () => countModeEarnedStars(activeModeProgress.stars),
     [activeModeProgress.stars]
   );
   const maxTotalStars = MAX_MODE_STARS;
-
-  const currentRoomFurnishedCount = useMemo(
-    () => currentRoom.slotIds.filter((id) => progress.placedStyles[id] !== undefined).length,
-    [currentRoom, progress.placedStyles]
-  );
-  const currentRoomTotal = currentRoom.slotIds.length;
-
-  const currentHouseSlotIds = useMemo(() => getHouseSlotIds(currentHouse.id), [currentHouse.id]);
-  const currentHouseFurnishedCount = useMemo(
-    () => currentHouseSlotIds.filter((id) => progress.placedStyles[id] !== undefined).length,
-    [currentHouseSlotIds, progress.placedStyles]
-  );
-  const currentHouseTotal = currentHouseSlotIds.length;
 
   const foundInLevelCount = crates.filter((c) => c.opened).length;
   const totalInLevelCount = crates.length;
@@ -2108,131 +2039,6 @@ export default function App() {
     [highestReachedLevel, showToast, t.boosterBought, t.boosterLockedToast, t.notEnoughTokens]
   );
 
-  const handleChooseStyle = useCallback(
-    (slotId: string, styleIndex: number) => {
-      gameAudio.playPlaceFurniture();
-      setRecentlyPlacedId(slotId);
-      setSelectedSlot(null);
-
-      scheduleAppTimeout(() => {
-        setRecentlyPlacedId((cur) => (cur === slotId ? null : cur));
-      }, MOTION_DURATIONS.furnitureSettleMs);
-
-      const snapshot = progressRef.current;
-      const nextPlaced = { ...snapshot.placedStyles, [slotId]: styleIndex };
-      const furn = getFurnitureById(slotId);
-      const justCompletedRoomId =
-        furn &&
-        !isRoomComplete(furn.roomId, snapshot.placedStyles) &&
-        isRoomComplete(furn.roomId, nextPlaced)
-          ? furn.roomId
-          : null;
-      const justCompletedHouseId =
-        furn &&
-        isHouseComplete(furn.houseId, nextPlaced) &&
-        !snapshot.completedHouseIds.includes(furn.houseId)
-          ? furn.houseId
-          : null;
-
-      setProgress((prev) => {
-        const mergedPlaced = { ...prev.placedStyles, [slotId]: styleIndex };
-        const completedHouses = new Set(prev.completedHouseIds);
-        let nextBoosters = prev.boosters;
-
-        if (justCompletedHouseId && !completedHouses.has(justCompletedHouseId)) {
-          completedHouses.add(justCompletedHouseId);
-          nextBoosters = {
-            hammer: prev.boosters.hammer + 1,
-            paintbrush: prev.boosters.paintbrush + 1,
-            extraMoves: prev.boosters.extraMoves + 1,
-            shuffle: prev.boosters.shuffle + 1,
-          };
-        }
-
-        return {
-          ...prev,
-          placedStyles: mergedPlaced,
-          completedHouseIds: Array.from(completedHouses),
-          boosters: nextBoosters,
-        };
-      });
-
-      // Trigger completion fanfare & reveal modal cleanly outside state updater (StrictMode-safe)
-      if (justCompletedHouseId) {
-        scheduleAppTimeout(() => {
-          gameAudio.playRoomComplete();
-          setActiveModal({ type: 'houseComplete', houseId: justCompletedHouseId });
-        }, MOTION_DURATIONS.houseCompleteDelayMs);
-      } else if (justCompletedRoomId) {
-        scheduleAppTimeout(() => {
-          gameAudio.playRoomComplete();
-          setActiveModal({
-            type: 'beforeAfter',
-            roomId: justCompletedRoomId,
-            titleOverride: t.roomTransformedTitle,
-          });
-        }, MOTION_DURATIONS.houseCompleteDelayMs);
-      }
-    },
-    [scheduleAppTimeout, t.roomTransformedTitle]
-  );
-
-  const handleLockedSlotClick = useCallback(
-    (slot: FurnitureSlotDef) => {
-      gameAudio.playInvalid();
-      showToast(
-        formatStr(t.foundInLevel, {
-          name: slot.name[lang],
-          lvl: slot.foundInLevel,
-        })
-      );
-    },
-    [lang, showToast, t.foundInLevel]
-  );
-
-  const handleNextHouse = useCallback(() => {
-    const completedHouse =
-      activeModal.type === 'houseComplete' ? getHouseById(activeModal.houseId) : null;
-    setActiveModal({ type: 'none' });
-    if (!completedHouse) return;
-
-    const nextIdx = completedHouse.index + 1;
-    if (nextIdx < HOUSES.length) {
-      const nextHouse = HOUSES[nextIdx];
-      setActiveHouseIdx(nextIdx);
-      setActiveRoomId(nextHouse.roomIds[0]);
-      setProgress((prev) => ({
-        ...prev,
-        currentHouseIndex: nextIdx,
-        currentRoomId: nextHouse.roomIds[0],
-      }));
-      const firstLevelOfHouse = LEVELS.findIndex((l) => l.houseId === nextHouse.id);
-      if (firstLevelOfHouse >= 0) {
-        launchLevel(firstLevelOfHouse);
-      }
-      setFreeDesignInitialRoomId(
-        computeOpenFreeDesignState(
-          {
-            screen: 'playing',
-            viewMode: 'home',
-            activeHouseIdx: nextIdx,
-            activeRoomId: nextHouse.roomIds[0],
-            freeDesignInitialRoomId,
-            hasSelectedSlot: false,
-            surfaceDrawerOpen: false,
-            photoMode: false,
-            hammerActive: false,
-            paintbrushActive: false,
-          },
-          progressRef.current.placedStyles,
-          nextHouse.roomIds[0]
-        ).next.freeDesignInitialRoomId
-      );
-      setViewMode('free_design');
-      showToast(nextHouse.name[lang]);
-    }
-  }, [activeModal, freeDesignInitialRoomId, lang, launchLevel, showToast]);
-
   const handleResetProgress = useCallback((): { ok: boolean; errorMessage?: string } => {
     const resetResult = executeFullGameReset({ preserveLanguage: lang });
     if (!resetResult.ok) {
@@ -2284,7 +2090,7 @@ export default function App() {
     prevProgressForUnlockRef.current = fresh;
     notifiedFurnitureIdsRef.current = new Set(deriveUnlockedKenneyAssets(fresh).unlockedIds);
     notifiedFreeRoomIdsRef.current = new Set(
-      getSupportedFreeRoomMappings(fresh.placedStyles)
+      getAvailableFreeHomeMappings(fresh)
         .map((m) => m.freeRoomId)
         .filter((id): id is string => Boolean(id))
     );
@@ -2328,10 +2134,6 @@ export default function App() {
     resetTutorialState();
     setHammerActive(false);
     setPaintbrushActive(false);
-    setSelectedSlot(null);
-    setSurfaceDrawerOpen(false);
-    setPhotoMode(false);
-    setRecentlyPlacedId(null);
     setFlyingTokens([]);
     setFreeDesignInitialRoomId('free_h1_living');
     pendingFreeDesignLeaveActionRef.current = null;
@@ -2339,7 +2141,7 @@ export default function App() {
     freeDesignDirtyRef.current = { hasUnsavedChanges: false, isPlacingOrDragging: false };
     setFreeDesignResetRevision((rev) => rev + 1);
     setActiveModal({ type: 'none' });
-    setViewMode((cur) => (cur === 'free_design' || cur === 'home' ? cur : 'puzzle'));
+    setViewMode((cur) => (cur === 'free_design' ? cur : 'puzzle'));
     showToast(t.progressReset);
     return { ok: true };
   }, [
@@ -2584,27 +2386,11 @@ export default function App() {
     [activeBossSignature, turnsTaken]
   );
   const totalCampaignStars = useMemo(() => countTotalCampaignStars(progress), [progress]);
-  const completedHousesCount = useMemo(
-    () => HOUSES.filter((h) => isHouseComplete(h.id, progress.placedStyles)).length,
-    [progress.placedStyles]
-  );
-
   // Primary goal furniture icon for center HUD card
   const primaryGoalCrate = crates.find((c) => !c.opened) ?? crates[0];
   const primaryGoalFurn = primaryGoalCrate ? getFurnitureById(primaryGoalCrate.furnitureId) : null;
 
-  const freeDesignRooms = useMemo(
-    () => toEditorRoomPresets(lang, progress.placedStyles),
-    [lang, progress.placedStyles]
-  );
-  const freeDesignLockedRooms = useMemo(
-    () => getLockedSupportedFreeRoomInfos(lang, progress.placedStyles),
-    [lang, progress.placedStyles]
-  );
-  const freeDesignUnsupportedRooms = useMemo(
-    () => getUnsupportedFreeRoomInfos(lang),
-    [lang]
-  );
+  const freeHomeRooms = useMemo(() => getFreeHomeRooms(progress, lang), [progress, lang]);
   const freeDesignUnlockedIds = useMemo(
     () => deriveUnlockedKenneyAssets(progress).unlockedIds,
     [progress]
@@ -2622,97 +2408,28 @@ export default function App() {
     [lang, pendingUnlockNotice]
   );
   const freeDesignDefaultFactory = useCallback(
-    (roomId: string) =>
-      createDefaultLayoutForMappedRoom(roomId, Date.now()) ??
-      createEmptyEditorRoom(roomId, 6, 6, Date.now()),
-    []
+    (roomId: string) => createFreeHomeLayout(roomId, progress.placedStyles),
+    [progress.placedStyles]
   );
-  const handleOpenFreeDesign = useCallback(
-    (preferredLegacyRoomId?: string) => {
-      const res = computeOpenFreeDesignState(
-        {
-          screen,
-          viewMode,
-          activeHouseIdx,
-          activeRoomId,
-          freeDesignInitialRoomId,
-          hasSelectedSlot: selectedSlot !== null,
-          surfaceDrawerOpen,
-          photoMode,
-          hammerActive,
-          paintbrushActive,
-        },
-        progressRef.current.placedStyles,
-        preferredLegacyRoomId
-      );
-      setActiveModal({ type: 'none' });
-      pendingFreeDesignLeaveActionRef.current = null;
-      setPendingFreeDesignLeaveOpen(false);
-      if (!res.changed) {
-        return;
-      }
-      gameAudio.playUiToggle();
-      setSelectedSlot(null);
-      setSurfaceDrawerOpen(false);
-      setPhotoMode(false);
-      setHammerActive(false);
-      setPaintbrushActive(false);
-      setFreeDesignInitialRoomId(res.next.freeDesignInitialRoomId);
-      setScreen(res.next.screen);
-      setViewMode(res.next.viewMode);
-    },
-    [
-      activeHouseIdx,
-      activeRoomId,
-      freeDesignInitialRoomId,
-      hammerActive,
-      paintbrushActive,
-      photoMode,
-      screen,
-      selectedSlot,
-      surfaceDrawerOpen,
-      viewMode,
-    ]
-  );
-
-  const handleOpenClassicDecoration = useCallback(() => {
-    const res = computeOpenClassicDecorationState(
-      {
-        screen,
-        viewMode,
-        activeHouseIdx,
-        activeRoomId,
-        freeDesignInitialRoomId,
-        hasSelectedSlot: selectedSlot !== null,
-        surfaceDrawerOpen,
-        photoMode,
-        hammerActive,
-        paintbrushActive,
-      },
-      freeDesignDirtyRef.current
-    );
-    if (!res.allowed) {
-      return;
-    }
-    gameAudio.playUiToggle();
-    freeDesignDirtyRef.current = { hasUnsavedChanges: false, isPlacingOrDragging: false };
-    setSelectedSlot(null);
-    setSurfaceDrawerOpen(false);
-    setPhotoMode(false);
-    setScreen(res.next.screen);
-    setViewMode(res.next.viewMode);
-  }, [
-    activeHouseIdx,
-    activeRoomId,
-    freeDesignInitialRoomId,
-    hammerActive,
-    paintbrushActive,
-    photoMode,
-    screen,
-    selectedSlot,
-    surfaceDrawerOpen,
-    viewMode,
-  ]);
+  const handleFreeRoomChange = useCallback((id: string) => {
+    const legacyId = legacyHomeRoomId(id);
+    if (!legacyId) return;
+    const room = ROOMS.find((entry) => entry.id === legacyId);
+    const house = HOUSES.find((entry) => entry.id === room?.houseId);
+    if (!house) return;
+    setActiveHouseIdx(house.index);
+    setActiveRoomId(legacyId);
+    setProgress((prev) => ({ ...prev, currentHouseIndex: house.index, currentRoomId: legacyId }));
+  }, []);
+  const handleOpenFreeDesign = useCallback((preferredLegacyRoomId?: string) => {
+    setActiveModal({ type: 'none' });
+    if (screen === 'playing' && viewMode === 'free_design' && !preferredLegacyRoomId) return;
+    const target = resolveFreeHomeRoom(preferredLegacyRoomId ?? activeRoomId, freeHomeRooms.available);
+    handleFreeRoomChange(target);
+    setFreeDesignInitialRoomId(target);
+    setScreen('playing');
+    setViewMode('free_design');
+  }, [activeRoomId, freeHomeRooms.available, handleFreeRoomChange, screen, viewMode]);
 
   const isFreeDesignOpen = screen === 'playing' && viewMode === 'free_design';
 
@@ -2722,7 +2439,9 @@ export default function App() {
         className={`relative w-full h-full overflow-hidden overflow-x-clip flex flex-col bg-[#F5EDE1] transition-[max-width] duration-200 sm:shadow-[0_28px_68px_rgba(58,42,28,0.28),0_0_0_3px_#5A4636] ${
           isFreeDesignOpen
             ? 'sm:max-w-[min(1280px,96vw)] sm:h-[min(868px,94dvh)] sm:rounded-[28px]'
-            : 'sm:max-w-[440px] sm:h-[min(868px,96dvh)] sm:rounded-[34px]'
+            : screen === 'playing'
+              ? 'sm:max-w-[min(640px,94vw)] sm:h-[min(868px,96dvh)] sm:rounded-[34px]'
+              : 'sm:max-w-[440px] sm:h-[min(868px,96dvh)] sm:rounded-[34px]'
         }`}
       >
         {screen === 'title' ? (
@@ -2732,12 +2451,10 @@ export default function App() {
             hasProgress={hasSavedProgress}
             totalStars={totalStarsEarned}
             maxStars={maxTotalStars}
-            blueprintTokens={progress.blueprintTokens}
-            unplacedCount={unplacedCount}
             currentHouseName={currentHouse.name[lang]}
-            currentRoomName={currentRoom.name[lang]}
-            currentHouseFurnished={currentHouseFurnishedCount}
-            currentHouseTotal={currentHouseTotal}
+            currentRoomName={ROOMS.find((room) => room.id === activeRoomId)?.name[lang] ?? currentHouse.name[lang]}
+            unlockedFurnitureCount={freeDesignUnlockedIds.size}
+            totalFurnitureCount={KENNEY_CATALOG.length}
             currentLevelNumber={activeModeProgress.currentLevel}
             endlessBestScore={progress.endlessBestScore}
             endlessRunCount={progress.endlessRunCount}
@@ -2782,7 +2499,7 @@ export default function App() {
                   }}
                 >
                   {/* Top Warm Cream Bevelled HUD Card + Floating Level Pill + Tactile 4-Booster Tray */}
-                  <div className="relative z-10 w-full max-w-[404px] shrink-0 pt-3.5 flex flex-col items-center">
+                  <div className="relative z-10 w-full max-w-[min(540px,100%)] shrink-0 pt-3.5 flex flex-col items-center">
                     {/* Floating Oak-Rimmed Level / Endless Pill straddling top border */}
                     <div className="ts-hud-pill absolute top-0 left-1/2 -translate-x-1/2 z-20 px-4 h-[29px] rounded-full flex items-center gap-1.5 whitespace-nowrap">
                       {isEndlessMode ? (
@@ -3373,7 +3090,7 @@ export default function App() {
                   </div>
 
                   {/* Natural Oak Wood Match-3 Board */}
-                  <div className="relative z-10 w-full max-w-[404px] shrink-0 flex flex-col items-center justify-center">
+                  <div className="relative z-10 w-full max-w-[min(540px,100%)] shrink-0 flex flex-col items-center justify-center">
                     <PuzzleBoard
                       key={`${levelSessionId}-${activeBoardDef.id}-${sessionMode}`}
                       lang={lang}
@@ -3384,7 +3101,8 @@ export default function App() {
                       stones={stones}
                       frostGrid={frostGrid}
                       ivyGrid={ivyGrid}
-                      disabled={outcome !== 'playing' || activeModal.type !== 'none'}
+                      disabled={outcome !== 'playing' || activeModal.type !== 'none' ||
+                        Boolean(activeTutorialId && tutorialPhase === 'explain' && tutorialValidation?.valid)}
                       onBusyChange={setBoardBusy}
                       hammerActive={hammerActive}
                       paintbrushActive={paintbrushActive}
@@ -3481,336 +3199,28 @@ export default function App() {
                             : t.boardHint}
                   </p>
                 </div>
-              ) : viewMode === 'free_design' ? (
-                <div
-                  key="view-free-design"
-                  className="w-full h-full flex flex-col overflow-hidden anim-view-enter"
-                >
-                  <LazyBoundary
-                    lang={lang}
-                    inline
-                    onClose={handleOpenClassicDecoration}
-                  >
-                    <FreeRoomEditor
-                      rooms={freeDesignRooms}
-                      initialRoomId={freeDesignInitialRoomId}
-                      resetRevision={freeDesignResetRevision}
-                      defaultLayoutFactory={freeDesignDefaultFactory}
-                      lockedRooms={freeDesignLockedRooms}
-                      unsupportedRooms={freeDesignUnsupportedRooms}
-                      placedStyles={progress.placedStyles}
-                      lang={lang}
-                      unlockedAssetIds={freeDesignUnlockedIds}
-                      onOpenClassicDecoration={handleOpenClassicDecoration}
-                      onDirtyStateChange={handleFreeDesignDirtyStateChange}
-                    />
+              ) : (
+                <div key="view-free-design" className="w-full h-full flex flex-col overflow-hidden anim-view-enter">
+                  <LazyBoundary lang={lang} inline onClose={() => setViewMode('puzzle')}>
+                    <FreeRoomEditor rooms={freeHomeRooms.available} lockedRooms={freeHomeRooms.locked}
+                      initialRoomId={freeDesignInitialRoomId} resetRevision={freeDesignResetRevision}
+                      defaultLayoutFactory={freeDesignDefaultFactory} lang={lang}
+                      unlockedAssetIds={freeDesignUnlockedIds} onRoomChange={handleFreeRoomChange}
+                      completedLevels={progress.normal.completedLevels}
+                      onDirtyStateChange={handleFreeDesignDirtyStateChange} />
                   </LazyBoundary>
                 </div>
-              ) : (
-                <div
-                  key="view-home"
-                  className="w-full h-full flex flex-col justify-between overflow-x-clip anim-view-enter"
-                >
-                  {!photoMode ? (
-                    <>
-                      {/* House / Room Header for My Home view */}
-                      <header className="relative z-20 safe-top-pad pb-2 shrink-0 bg-gradient-to-b from-[#FFFDF8] to-[#F7ECDC] border-b-[2px] border-[#7D5230]/55 shadow-[0_3px_10px_rgba(67,39,18,0.08)]">
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="min-w-0">
-                              <h1 className="font-display text-sm font-extrabold text-[#3A2F26] truncate leading-tight">
-                                {currentHouse.name[lang]} · {currentRoom.name[lang]}
-                              </h1>
-                              <div className="flex items-center gap-2 text-[11px] font-bold tabular-nums mt-0.5">
-                                <span data-testid="room-progress-label" className="text-[#3D7A55]">
-                                  {t.roomProgress}: {currentRoomFurnishedCount}/{currentRoomTotal}
-                                </span>
-                                <span className="text-[#C7B6A0]">·</span>
-                                <span data-testid="house-progress-label" className="text-[#A46E1B]">
-                                  {t.houseProgress}: {currentHouseFurnishedCount}/{currentHouseTotal}
-                                </span>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                type="button"
-                                data-testid="home-surfaces-btn"
-                                aria-label={t.surfacesBtn}
-                                title={t.surfacesBtn}
-                                onClick={() => {
-                                  gameAudio.playUiToggle();
-                                  setSelectedSlot(null);
-                                  setSurfaceDrawerOpen(true);
-                                }}
-                                className="w-8 h-8 rounded-xl bg-[#FFFDF8] hover:bg-[#F3E8D8] border-[1.8px] border-[#9A7A58] text-[#5B3E26] flex items-center justify-center cursor-pointer active:translate-y-[1px]"
-                              >
-                                <PaintRoller className="w-4 h-4" />
-                              </button>
-                              {currentRoomFurnishedCount > 0 && (
-                                <button
-                                  type="button"
-                                  data-testid="home-before-after-btn"
-                                  aria-label={t.beforeAfterBtn}
-                                  title={t.beforeAfterBtn}
-                                  onClick={() => {
-                                    gameAudio.playUiToggle();
-                                    setActiveModal({ type: 'beforeAfter', roomId: currentRoom.id });
-                                  }}
-                                  className="w-8 h-8 rounded-xl bg-[#EAF4ED] hover:bg-[#DCECE1] border-[1.8px] border-[#5D9470] text-[#2B6441] flex items-center justify-center cursor-pointer active:translate-y-[1px]"
-                                >
-                                  <SplitSquareHorizontal className="w-4 h-4" />
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                data-testid="home-photo-btn"
-                                aria-label={t.photoModeBtn}
-                                title={t.photoModeBtn}
-                                onClick={() => {
-                                  gameAudio.playUiToggle();
-                                  setSelectedSlot(null);
-                                  setSurfaceDrawerOpen(false);
-                                  setPhotoMode(true);
-                                }}
-                                className="w-8 h-8 rounded-xl bg-[#FFFDF8] hover:bg-[#F3E8D8] border-[1.8px] border-[#9A7A58] text-[#5B3E26] flex items-center justify-center cursor-pointer active:translate-y-[1px]"
-                              >
-                                <Camera className="w-4 h-4" />
-                              </button>
-                            </div>
-                          </div>
-                          <div className="w-full h-2 rounded-full bg-[#E5D9C7] border-[1.5px] border-[#9C8770] overflow-hidden">
-                            <div
-                              className="h-full rounded-full bg-gradient-to-r from-[#6BAE82] to-[#3D7A55] transition-all duration-300"
-                              style={{
-                                width: `${Math.round((currentHouseFurnishedCount / Math.max(1, currentHouseTotal)) * 100)}%`,
-                              }}
-                            />
-                          </div>
-                        </div>
-                      </header>
-
-                      <div className="flex-1 min-h-0 flex flex-col justify-between py-2 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]">
-                        {/* 4-House Switcher with Cutaway Thumbnail Previews */}
-                        <div className="space-y-2 shrink-0 z-10">
-                          <div className="grid grid-cols-4 gap-1.5">
-                            {HOUSES.map((house) => {
-                              const unlocked = isHouseUnlocked(house.index, progress.placedStyles);
-                              const isActive = house.index === activeHouseIdx;
-                              const done = isHouseComplete(house.id, progress.placedStyles);
-                              return (
-                                <button
-                                  key={house.id}
-                                  type="button"
-                                  data-testid={`house-tab-${house.index}`}
-                                  onClick={() => {
-                                    if (!unlocked) {
-                                      gameAudio.playInvalid();
-                                      showToast(t.lockedHouseMsg);
-                                      return;
-                                    }
-                                    gameAudio.playUiToggle();
-                                    setActiveHouseIdx(house.index);
-                                    setActiveRoomId(house.roomIds[0]);
-                                    setSelectedSlot(null);
-                                    setProgress((prev) => ({
-                                      ...prev,
-                                      currentHouseIndex: house.index,
-                                      currentRoomId: house.roomIds[0],
-                                    }));
-                                  }}
-                                  className={`relative overflow-hidden rounded-[13px] border-[2px] h-[48px] flex flex-col items-center justify-end p-1 transition-all cursor-pointer ${
-                                    !unlocked
-                                      ? 'border-[#C2B29C] opacity-72'
-                                      : isActive
-                                        ? 'border-[#3D7A55] ring-2 ring-[#A9CEB3] shadow-sm'
-                                        : 'border-[#BFA98E] hover:border-[#8C735B]'
-                                  }`}
-                                >
-                                  <img
-                                    src={resolveAssetUrl(house.thumbnail)}
-                                    alt=""
-                                    referrerPolicy="no-referrer"
-                                    className={`absolute inset-0 w-full h-full object-cover ${
-                                      !unlocked ? 'grayscale opacity-65' : ''
-                                    }`}
-                                  />
-                                  <div
-                                    className="absolute inset-0 pointer-events-none"
-                                    style={{
-                                      background:
-                                        'linear-gradient(180deg, rgba(36,26,18,0.12) 0%, rgba(36,26,18,0.78) 100%)',
-                                    }}
-                                  />
-                                  {!unlocked && (
-                                    <Lock className="relative z-10 w-3 h-3 text-[#FFFDF8] mb-0.5" />
-                                  )}
-                                  {done && (
-                                    <span className="absolute top-1 right-1 z-10 w-4 h-4 rounded-full bg-[#2E6F49] border border-[#FFFDF8] flex items-center justify-center shadow-xs">
-                                      <Check className="w-2.5 h-2.5 text-[#FFFDF8] stroke-[3]" />
-                                    </span>
-                                  )}
-                                  <span className="relative z-10 text-[9px] font-display font-extrabold text-[#FFFDF8] truncate w-full text-center leading-none">
-                                    {house.name[lang].split(' ')[0]}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                          </div>
-
-                          {/* Multi-Room Switcher inside Active House */}
-                          <div className="flex items-center justify-center gap-1.5">
-                            {currentHouse.roomIds.map((rid) => {
-                              const rDef = getRoomById(rid);
-                              const active = rDef.id === currentRoom.id;
-                              const rDone = isRoomComplete(rDef.id, progress.placedStyles);
-                              const rSurf = progress.roomSurfaces[rid];
-                              const rStyled = rDone && Boolean(rSurf && (rSurf.wallStyle > 0 || rSurf.floorStyle > 0));
-                              const rCount = rDef.slotIds.filter(
-                                (id) => progress.placedStyles[id] !== undefined
-                              ).length;
-                              return (
-                                <button
-                                  key={rid}
-                                  type="button"
-                                  data-testid={`room-tab-${rid}`}
-                                  title={rStyled ? t.styleMasteryBadge : undefined}
-                                  onClick={() => {
-                                    gameAudio.playUiToggle();
-                                    setActiveRoomId(rid);
-                                    setSelectedSlot(null);
-                                    setProgress((prev) => ({ ...prev, currentRoomId: rid }));
-                                  }}
-                                  className={`px-3 h-8 rounded-full border-[1.8px] text-[11px] font-display font-bold flex items-center gap-1 cursor-pointer transition-all tabular-nums whitespace-nowrap ${
-                                    active
-                                      ? 'bg-[#3D7A55] border-[#244D34] text-[#FFFDF8] shadow-xs'
-                                      : 'bg-[#FFFDF8]/92 border-[#CBBBA5] text-[#594638] hover:bg-[#FFFDF8]'
-                                  }`}
-                                >
-                                  {rStyled ? (
-                                    <Sparkles className="w-3 h-3 text-[#F5C542]" />
-                                  ) : (
-                                    rDone && <Check className="w-3 h-3" />
-                                  )}
-                                  <span>{rDef.shortName[lang]}</span>
-                                  <span className="opacity-80">
-                                    {rCount}/{rDef.slotIds.length}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                          </div>
-
-                          {/* Return to primary Free Home Design workspace */}
-                          <div className="flex items-center justify-center">
-                            <button
-                              type="button"
-                              data-testid="home-free-design-btn"
-                              onClick={() => handleOpenFreeDesign()}
-                              className="h-8 px-3.5 rounded-full bg-[#EAF4ED] hover:bg-[#DCECE1] border-[1.8px] border-[#5D9470] text-[#24573A] font-display text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs active:translate-y-[1px] transition-all whitespace-nowrap"
-                            >
-                              <LayoutGrid className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                              <span>{t.backToFreeDesignBtn}</span>
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="flex-1 min-h-0 flex items-center justify-center">
-                          <LazyBoundary
-                            lang={lang}
-                            inline
-                            isGameplayActive={
-                              screen === 'playing' && outcome === 'playing' && turnsTaken > 0
-                            }
-                          >
-                            <RoomScene
-                              lang={lang}
-                              room={currentRoom}
-                              discoveredIds={discoveredSet}
-                              placedStyles={progress.placedStyles}
-                              selectedSlotId={selectedSlot?.id ?? null}
-                              recentlyPlacedId={recentlyPlacedId}
-                              surfacePref={progress.roomSurfaces[currentRoom.id]}
-                              onSelectSlot={(slot) => {
-                                gameAudio.playSelect();
-                                setSelectedSlot(slot);
-                              }}
-                              onLockedSlotClick={handleLockedSlotClick}
-                            />
-                          </LazyBoundary>
-                        </div>
-
-                        <p className="text-center text-xs font-semibold text-[#75614F] shrink-0 pb-1">
-                          {currentRoomFurnishedCount === currentRoomTotal
-                            ? t.allStyledHint
-                            : t.tapHotspots}
-                        </p>
-                      </div>
-                    </>
-                  ) : (
-                    /* Clean Gallery Photo Mode: UI hidden, sunlit room + caption + exit pill */
-                    <div
-                      data-testid="photo-mode-stage"
-                      className="relative w-full h-full flex flex-col items-center justify-center p-4 bg-gradient-to-b from-[#FAF3E8] via-[#F2E7D6] to-[#E5D4BC]"
-                    >
-                      <button
-                        type="button"
-                        data-testid="photo-mode-exit"
-                        onClick={() => {
-                          gameAudio.playUiToggle();
-                          setPhotoMode(false);
-                        }}
-                        className="absolute top-[max(1rem,calc(env(safe-area-inset-top)+0.5rem))] right-[max(1rem,env(safe-area-inset-right))] z-30 h-10 px-3.5 rounded-full bg-[#3A2F26]/90 hover:bg-[#2B221B] text-[#FFFDF8] border border-[#FFFDF8]/30 font-display text-xs font-extrabold inline-flex items-center gap-1.5 shadow-lg cursor-pointer"
-                      >
-                        <X className="w-4 h-4" />
-                        {t.photoModeExit}
-                      </button>
-
-                      <div className="w-full flex-1 min-h-0 flex items-center justify-center">
-                        <LazyBoundary
-                          lang={lang}
-                          inline
-                          isGameplayActive={
-                            screen === 'playing' && outcome === 'playing' && turnsTaken > 0
-                          }
-                        >
-                          <RoomScene
-                            lang={lang}
-                            room={currentRoom}
-                            discoveredIds={discoveredSet}
-                            placedStyles={progress.placedStyles}
-                            selectedSlotId={null}
-                            recentlyPlacedId={null}
-                            surfacePref={progress.roomSurfaces[currentRoom.id]}
-                            photoMode
-                            idSuffix="photo"
-                            onSelectSlot={() => {}}
-                            onLockedSlotClick={() => {}}
-                          />
-                        </LazyBoundary>
-                      </div>
-
-                      <div className="mt-2 px-4 py-1.5 rounded-full bg-[#FFFDF8]/88 border border-[#C9B396] shadow-xs text-center">
-                        <span className="font-display text-xs font-black text-[#4B2D16]">
-                          {currentHouse.name[lang]} · {currentRoom.name[lang]}
-                        </span>
-                      </div>
-                    </div>
-                  )}
-                </div>
               )}
-
               {toastMessage && (
                 <div className="pointer-events-none absolute top-[max(3.75rem,calc(env(safe-area-inset-top)+3.25rem))] left-1/2 -translate-x-1/2 z-40 max-w-[calc(100%-2rem)] px-4 py-2 rounded-2xl bg-[#3A2E25] border border-[#FFFDF8]/20 text-[#FFFDF8] text-xs font-extrabold shadow-xl text-center leading-snug anim-modal-pop">
                   {toastMessage}
                 </div>
               )}
 
-              {freeDesignUnlockNotice && screen === 'playing' && (
+              {freeDesignUnlockNotice && screen === 'playing' && activeModal.type === 'none' && !activeTutorialId && (
                 <div
                   className={`pointer-events-none absolute inset-x-3 z-[60] flex justify-center ${
-                    viewMode === 'home' && photoMode
-                      ? 'bottom-4'
-                      : 'bottom-[max(4.75rem,calc(env(safe-area-inset-bottom)+4.25rem))]'
+                    'bottom-[max(4.75rem,calc(env(safe-area-inset-bottom)+4.25rem))]'
                   }`}
                 >
                   <div
@@ -3850,28 +3260,10 @@ export default function App() {
                 </div>
               )}
 
-              {selectedSlot && (
-                <LazyBoundary
-                  lang={lang}
-                  isGameplayActive={
-                    screen === 'playing' && outcome === 'playing' && turnsTaken > 0
-                  }
-                  onClose={() => setSelectedSlot(null)}
-                >
-                  <StyleDrawer
-                    lang={lang}
-                    slot={selectedSlot}
-                    currentStyleIndex={progress.placedStyles[selectedSlot.id]}
-                    onChooseStyle={handleChooseStyle}
-                    onClose={() => setSelectedSlot(null)}
-                  />
-                </LazyBoundary>
-              )}
-
             </section>
 
             {/* Unified Warm Cream & Oak 5-Tab Navigation Dock (visible in Puzzle, Free Design, and Classic Decoration) */}
-            {isBottomNavVisible(viewMode, photoMode) && (
+            {isBottomNavVisible(viewMode) && (
             <BottomNavBar
               ariaLabel={t.puzzle}
               items={[
@@ -3913,10 +3305,7 @@ export default function App() {
                   onClick: () =>
                     runWithFreeDesignGuard(() => {
                       gameAudio.playUiToggle();
-                      setSelectedSlot(null);
-                      setSurfaceDrawerOpen(false);
-                      setPhotoMode(false);
-                      if (outcomeRef.current === 'won' && sessionModeRef.current !== 'endless') {
+                                                                            if (outcomeRef.current === 'won' && sessionModeRef.current !== 'endless') {
                         if (
                           sessionModeRef.current === 'daily' ||
                           sessionModeRef.current === 'weekly' ||
@@ -3961,30 +3350,6 @@ export default function App() {
                 },
               ]}
             />
-            )}
-
-            {surfaceDrawerOpen && viewMode === 'home' && !photoMode && (
-              <LazyBoundary
-                lang={lang}
-                isGameplayActive={
-                  screen === 'playing' && outcome === 'playing' && turnsTaken > 0
-                }
-                onClose={() => setSurfaceDrawerOpen(false)}
-              >
-                <SurfaceDrawer
-                  lang={lang}
-                  room={currentRoom}
-                  pref={progress.roomSurfaces[currentRoom.id] ?? { wallStyle: 0, floorStyle: 0 }}
-                  totalStars={totalCampaignStars}
-                  completedHousesCount={completedHousesCount}
-                  onChangeSurface={handleSurfaceChange}
-                  onLockedSurface={(req) => {
-                    gameAudio.playInvalid();
-                    showToast(formatStr(t.surfaceLockedToast, { req }));
-                  }}
-                  onClose={() => setSurfaceDrawerOpen(false)}
-                />
-              </LazyBoundary>
             )}
 
             {/* Flying Blueprint Discovery Overlay */}
@@ -4032,7 +3397,6 @@ export default function App() {
               completedLevelIds={activeModeProgress.completedLevels}
               levelStars={activeModeProgress.stars}
               levelBestScores={activeModeProgress.bestScores}
-              placedStyles={progress.placedStyles}
               blueprintTokens={progress.blueprintTokens}
               unclaimedChallengesCount={unclaimedChallengesCount}
               onOpenChallenges={() => setActiveModal({ type: 'challenges', initialTab: 'daily' })}
@@ -4196,18 +3560,7 @@ export default function App() {
             discoveredFurnitureIds={discoveredThisLevel}
             hasMoreLevels={!isChallengeSession && activeLevelIdx < LEVELS.length - 1}
             onDecorate={() => {
-              const targetHouse = getHouseById(currentLevel.houseId);
-              const canSelectLevelRoom = isHouseUnlocked(targetHouse.index, progress.placedStyles);
-              if (canSelectLevelRoom) {
-                setActiveHouseIdx(targetHouse.index);
-                setActiveRoomId(currentLevel.roomId);
-                setProgress((prev) => ({
-                  ...prev,
-                  currentHouseIndex: targetHouse.index,
-                  currentRoomId: currentLevel.roomId,
-                }));
-              }
-              handleOpenFreeDesign(canSelectLevelRoom ? currentLevel.roomId : undefined);
+              handleOpenFreeDesign(currentLevel.roomId);
             }}
             onReplay={() =>
               isChallengeSession && activeChallengeSpec
@@ -4271,60 +3624,6 @@ export default function App() {
               onClose={() => setActiveModal({ type: 'none' })}
             />
           </LazyBoundary>
-        )}
-
-        {activeModal.type === 'beforeAfter' && (() => {
-          const modalRoom = getRoomById(activeModal.roomId);
-          return (
-            <LazyBoundary
-              lang={lang}
-              isGameplayActive={
-                screen === 'playing' && outcome === 'playing' && (viewMode === 'puzzle' || turnsTaken > 0)
-              }
-              onClose={() => setActiveModal({ type: 'none' })}
-            >
-              <BeforeAfterModal
-                lang={lang}
-                room={modalRoom}
-                discoveredIds={discoveredSet}
-                placedStyles={progress.placedStyles}
-                surfacePref={progress.roomSurfaces[modalRoom.id]}
-                titleOverride={activeModal.titleOverride}
-                onOpenPhotoMode={() => {
-                  setActiveModal({ type: 'none' });
-                  setActiveRoomId(modalRoom.id);
-                  setViewMode('home');
-                  setScreen('playing');
-                  setPhotoMode(true);
-                }}
-                onClose={() => setActiveModal({ type: 'none' })}
-              />
-            </LazyBoundary>
-          );
-        })()}
-
-        {activeModal.type === 'houseComplete' && (
-          <HouseCompleteModal
-            lang={lang}
-            house={getHouseById(activeModal.houseId)}
-            isFinalHouse={activeModal.houseId === HOUSES[HOUSES.length - 1].id}
-            onOpenBeforeAfter={() => {
-              const targetHouse = getHouseById(activeModal.houseId);
-              setActiveModal({
-                type: 'beforeAfter',
-                roomId: currentRoom.houseId === targetHouse.id ? currentRoom.id : targetHouse.roomIds[0],
-                titleOverride: t.roomTransformedTitle,
-              });
-            }}
-            onNextHouse={() => {
-              if (activeModal.houseId === HOUSES[HOUSES.length - 1].id) {
-                setActiveModal({ type: 'none' });
-              } else {
-                handleNextHouse();
-              }
-            }}
-            onStayInHouse={() => setActiveModal({ type: 'none' })}
-          />
         )}
 
         {activeModal.type === 'endlessSummary' && (

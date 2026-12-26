@@ -4,12 +4,17 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  Camera,
+  Download,
   Grid,
   Lock,
+  PaintRoller,
   Package,
   RotateCcw,
   Save,
   Sparkles,
+  Undo2,
+  Redo2,
   X,
   XCircle,
 } from 'lucide-react';
@@ -53,6 +58,9 @@ import {
   type UnsupportedFreeRoomInfo,
 } from '../game/freePlacementIntegration';
 import type { RoomLayoutState } from '../game/freePlacementTypes';
+import { EMPTY_LAYOUT_HISTORY, recordLayout, redoLayout, undoLayout, type LayoutHistory } from '../game/freePlacementHistory';
+import { ROOM_FINISHES, ROOM_THEME_PRESETS, validFinishIndex } from '../game/freeRoomFinishes';
+import { renderRoomPhoto } from './roomPhoto';
 import { getFurnitureUnlockEntry } from '../game/freePlacementUnlocks';
 import type { Language } from '../game/types';
 import { getKenneyAssetById } from '../game/kenneyCatalog';
@@ -104,10 +112,9 @@ export interface FreeRoomEditorProps {
   lang?: Language;
   /** Optional progression-derived ownership set (omitted only in standalone preview sandbox). */
   unlockedAssetIds?: ReadonlySet<string>;
+  completedLevels?: readonly number[];
   /** Optional exit handler displaying a Back button when embedded inside the main app. */
   onExit?: () => void;
-  /** Optional secondary navigation handler opening the preserved Classic Decoration mode. */
-  onOpenClassicDecoration?: () => void;
   /** Optional callback fired after switching rooms successfully. */
   onRoomChange?: (roomId: string) => void;
   /** Optional callback notifying parent shell of unsaved or active-placement state. */
@@ -120,7 +127,6 @@ export interface FreeRoomEditorProps {
 
 type PendingGuardAction =
   | { kind: 'exit' }
-  | { kind: 'classic' }
   | { kind: 'switch'; nextRoomId: string };
 
 export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
@@ -134,8 +140,8 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
   placedStyles,
   lang = 'en',
   unlockedAssetIds,
+  completedLevels = [],
   onExit,
-  onOpenClassicDecoration,
   onRoomChange,
   onDirtyStateChange,
 }) => {
@@ -190,6 +196,9 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
   const [preview, setPreview] = useState<ActivePlacementPreview | null>(null);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [showGuides, setShowGuides] = useState<boolean>(false);
+  const [finishesOpen, setFinishesOpen] = useState(false);
+  const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [mobileInventoryOpen, setMobileInventoryOpen] = useState<boolean>(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState<boolean>(false);
   const [roomAccessPanelOpen, setRoomAccessPanelOpen] = useState<boolean>(false);
@@ -205,6 +214,8 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
 
   // Refs mirror active state so global pointer listeners stay stable and never miss frames.
   const layoutRef = useRef<RoomLayoutState>(layout);
+  const historyRef = useRef<LayoutHistory>(EMPTY_LAYOUT_HISTORY);
+  const [history, setHistory] = useState<LayoutHistory>(EMPTY_LAYOUT_HISTORY);
   const canPersistRef = useRef<boolean>(canPersist);
   const previewRef = useRef<ActivePlacementPreview | null>(preview);
   const unlockedAssetIdsRef = useRef<ReadonlySet<string> | undefined>(unlockedAssetIds);
@@ -288,6 +299,9 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
     const freshLoaded = loadEditorRoom(resolvedInitialRoomId, () =>
       resolveDefaultLayout(resolvedInitialRoomId)
     );
+    historyRef.current = EMPTY_LAYOUT_HISTORY;
+    setHistory(EMPTY_LAYOUT_HISTORY);
+    layoutRef.current = freshLoaded.layout;
     setRoomId(resolvedInitialRoomId);
     setLayout(freshLoaded.layout);
     setCanPersist(freshLoaded.canPersist);
@@ -321,7 +335,12 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [hasUnsavedChanges]);
 
-  const saveLayoutIfAllowed = useCallback((nextLayout: RoomLayoutState) => {
+  const saveLayoutIfAllowed = useCallback((nextLayout: RoomLayoutState, record = true) => {
+    if (record) {
+      historyRef.current = recordLayout(historyRef.current, layoutRef.current);
+      setHistory(historyRef.current);
+    }
+    layoutRef.current = nextLayout;
     const res = persistEditorRoom(nextLayout, canPersistRef.current);
     setSaveStatus(res.saveStatus);
     if (!res.ok) {
@@ -340,6 +359,50 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
     setStorageErrorText(null);
     return true;
   }, [showNotice]);
+
+  const handleHistory = useCallback((direction: 'undo' | 'redo') => {
+    const result = (direction === 'undo' ? undoLayout : redoLayout)(historyRef.current, layoutRef.current);
+    if (!result) return;
+    historyRef.current = result.history;
+    setHistory(result.history);
+    setLayout(result.layout);
+    setSelectedInstanceId(null);
+    setPreview(null);
+    saveLayoutIfAllowed(result.layout, false);
+  }, [saveLayoutIfAllowed]);
+
+  const handleFinish = useCallback((kind: 'wall' | 'floor', index: number) => {
+    const current = layoutRef.current;
+    const surfaces = {
+      wall: validFinishIndex(current.surfaces?.wall, 'wall'),
+      floor: validFinishIndex(current.surfaces?.floor, 'floor'),
+    };
+    if (surfaces[kind] === index) return;
+    const next = { ...current, surfaces: { ...surfaces, [kind]: index }, updatedAt: Date.now() };
+    setLayout(next);
+    saveLayoutIfAllowed(next);
+  }, [saveLayoutIfAllowed]);
+
+  const applyTheme = useCallback((wall: number, floor: number) => {
+    const next = { ...layoutRef.current, surfaces: { wall, floor }, updatedAt: Date.now() };
+    setLayout(next);
+    saveLayoutIfAllowed(next);
+  }, [saveLayoutIfAllowed]);
+
+  useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url); }, [photo]);
+
+  const handlePhoto = useCallback(async () => {
+    if (!canvasHostRef.current || photoBusy) return;
+    setPhotoBusy(true);
+    try {
+      const blob = await renderRoomPhoto(canvasHostRef.current);
+      setPhoto({ blob, url: URL.createObjectURL(blob) });
+    } catch {
+      showNotice({ kind: 'error', message: lang === 'tr' ? 'Fotoğraf oluşturulamadı. Görseller yüklendikten sonra tekrar dene.' : 'Could not create the photo. Try again once images have loaded.' });
+    } finally {
+      setPhotoBusy(false);
+    }
+  }, [lang, photoBusy, showNotice]);
 
   const performRoomSwitch = useCallback(
     (nextRoomId: string) => {
@@ -387,6 +450,9 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
       setMissingAssetCount(0);
 
       const loaded = loadEditorRoom(nextRoomId, () => resolveDefaultLayout(nextRoomId));
+      historyRef.current = EMPTY_LAYOUT_HISTORY;
+      setHistory(EMPTY_LAYOUT_HISTORY);
+      layoutRef.current = loaded.layout;
       setRoomId(nextRoomId);
       setLayout(loaded.layout);
       setCanPersist(loaded.canPersist);
@@ -462,15 +528,6 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
     onExit();
   }, [hasUnsavedChanges, isPlacingOrDragging, onExit]);
 
-  const handleRequestOpenClassic = useCallback(() => {
-    if (!onOpenClassicDecoration) return;
-    if (shouldConfirmEditorExit({ hasUnsavedChanges, isPlacingOrDragging })) {
-      setPendingAction({ kind: 'classic' });
-      return;
-    }
-    onOpenClassicDecoration();
-  }, [hasUnsavedChanges, isPlacingOrDragging, onOpenClassicDecoration]);
-
   const handleConfirmPendingAction = useCallback(() => {
     const action = pendingAction;
     if (!action) return;
@@ -500,12 +557,10 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
     setHasUnsavedChanges(false);
     if (action.kind === 'exit') {
       onExit?.();
-    } else if (action.kind === 'classic') {
-      onOpenClassicDecoration?.();
     } else {
       performRoomSwitch(action.nextRoomId);
     }
-  }, [lang, onExit, onOpenClassicDecoration, pendingAction, performRoomSwitch, showNotice]);
+  }, [lang, onExit, pendingAction, performRoomSwitch, showNotice]);
 
   const updatePreviewForClientPoint = useCallback(
     (drag: ActiveDragState, clientX: number, clientY: number): ActivePlacementPreview | null => {
@@ -935,6 +990,9 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
     }
     const defaultLayout = resolveDefaultLayout(roomId);
     const res = resetEditorRoomToDefault(roomId, defaultLayout, canPersistRef.current);
+    historyRef.current = recordLayout(historyRef.current, layoutRef.current);
+    setHistory(historyRef.current);
+    layoutRef.current = res.layout;
     setLayout(res.layout);
     setSaveStatus(res.saveStatus);
     setSelectedInstanceId(null);
@@ -952,12 +1010,25 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
   // Keyboard shortcuts for desktop ergonomics
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
+      if (photo && ev.key !== 'Escape') return;
       const target = ev.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) {
         return;
       }
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z' && !isDragging && !placingAssetId) {
+        ev.preventDefault();
+        handleHistory(ev.shiftKey ? 'redo' : 'undo');
+        return;
+      }
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'y' && !isDragging && !placingAssetId) {
+        ev.preventDefault();
+        handleHistory('redo');
+        return;
+      }
       if (ev.key === 'Escape') {
-        if (pendingAction) {
+        if (photo) {
+          setPhoto(null);
+        } else if (pendingAction) {
           setPendingAction(null);
         } else if (dragRef.current) {
           finishDrag(true);
@@ -988,6 +1059,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     pendingAction,
+    photo,
     selectedInstanceId,
     isDragging,
     placingAssetId,
@@ -997,6 +1069,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
     finishDrag,
     handleRotate,
     handleRemove,
+    handleHistory,
   ]);
 
   const handleViewportChange = useCallback((vp: FreeIsoViewportConfig | null) => {
@@ -1071,7 +1144,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
   return (
     <div
       data-testid="free-room-editor"
-      className={`flex h-full w-full flex-col overflow-hidden bg-[#ebe0cf] text-[#432712] ${
+      className={`relative flex h-full w-full flex-col overflow-hidden bg-[#ebe0cf] text-[#432712] ${
         isDragging ? 'touch-none select-none' : ''
       }`}
     >
@@ -1213,26 +1286,33 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
           <div className="flex items-center gap-1 sm:gap-1.5">
             {modeSwitchSlot}
 
-            {onOpenClassicDecoration && (
-              <button
-                type="button"
-                data-testid="free-editor-classic-btn"
-                onClick={handleRequestOpenClassic}
-                aria-label={
-                  lang === 'tr'
-                    ? 'Klasik Dekorasyon görünümüne geç'
-                    : 'Switch to Classic Decoration'
-                }
-                title={lang === 'tr' ? 'Klasik Dekorasyon' : 'Classic Decoration'}
-                className="flex min-h-[34px] sm:min-h-[38px] shrink-0 items-center gap-1 sm:gap-1.5 whitespace-nowrap rounded-xl border border-[#c7b090] bg-[#fffdf8] px-2 sm:px-2.5 text-[11px] sm:text-xs font-bold text-[#5c3d24] transition hover:bg-[#f2e6d4] cursor-pointer"
-              >
-                <Sparkles className="h-3.5 w-3.5 text-[#8a5d29]" aria-hidden="true" />
-                <span className="sm:hidden">{lang === 'tr' ? 'Klasik' : 'Classic'}</span>
-                <span className="hidden sm:inline">
-                  {lang === 'tr' ? 'Klasik Dekorasyon' : 'Classic Decoration'}
-                </span>
-              </button>
-            )}
+            {(['undo', 'redo'] as const).map((direction) => {
+              const Icon = direction === 'undo' ? Undo2 : Redo2;
+              const label = direction === 'undo'
+                ? lang === 'tr' ? 'Geri al' : 'Undo'
+                : lang === 'tr' ? 'Yinele' : 'Redo';
+              return (
+                <button key={direction} type="button" aria-label={label} title={label}
+                  disabled={!(direction === 'undo' ? history.past.length : history.future.length) || isDragging}
+                  onClick={() => handleHistory(direction)}
+                  className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-xl border border-[#c7b090] bg-[#fffdf8] text-[#432712] hover:bg-[#f2e6d4] disabled:opacity-40">
+                  <Icon className="h-4 w-4" aria-hidden="true" />
+                </button>
+              );
+            })}
+
+            <button type="button" onClick={() => setFinishesOpen((open) => !open)}
+              aria-expanded={finishesOpen} aria-label={lang === 'tr' ? 'Duvar ve zemin' : 'Walls and floors'}
+              className="flex min-h-[34px] items-center gap-1 rounded-xl border border-[#c7b090] bg-[#fffdf8] px-2 text-xs font-bold text-[#432712]">
+              <PaintRoller className="h-4 w-4" aria-hidden="true" />
+              <span>{lang === 'tr' ? 'Yüzeyler' : 'Finishes'}</span>
+            </button>
+            <button type="button" onClick={() => void handlePhoto()} disabled={photoBusy || isDragging || Boolean(placingAsset)}
+              aria-label={lang === 'tr' ? 'Fotoğraf modu' : 'Photo mode'}
+              title={lang === 'tr' ? 'Fotoğraf modu' : 'Photo mode'}
+              className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-xl border border-[#c7b090] bg-[#fffdf8] disabled:opacity-40">
+              <Camera className="h-4 w-4" aria-hidden="true" />
+            </button>
 
             <button
               type="button"
@@ -1305,6 +1385,34 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
           </span>
         </div>
       </header>
+
+      {finishesOpen && (
+        <section aria-label={lang === 'tr' ? 'Yüzey seçenekleri' : 'Surface options'}
+          className="flex max-h-[30dvh] shrink-0 flex-wrap items-center gap-3 overflow-y-auto border-b border-[#cbb699] bg-[#fffdf8] px-3 py-2">
+          {(['wall', 'floor'] as const).map((kind) => (
+            <fieldset key={kind} className="flex flex-wrap items-center gap-1.5">
+              <legend className="sr-only">{kind === 'wall' ? (lang === 'tr' ? 'Duvar' : 'Wall') : (lang === 'tr' ? 'Zemin' : 'Floor')}</legend>
+              <span aria-hidden="true" className="text-xs font-bold">{kind === 'wall' ? (lang === 'tr' ? 'Duvar' : 'Wall') : (lang === 'tr' ? 'Zemin' : 'Floor')}</span>
+              {ROOM_FINISHES[kind].slice(0, 4).map((finish, index) => (
+                <button key={finish.name.en} type="button" onClick={() => handleFinish(kind, index)}
+                  aria-label={finish.name[lang]} aria-pressed={validFinishIndex(layout.surfaces?.[kind], kind) === index}
+                  className="h-7 w-7 rounded-full border-2 border-[#bfa786] aria-pressed:ring-2 aria-pressed:ring-[#3d7a55]"
+                  style={{ backgroundColor: 'left' in finish ? finish.left : finish.color }} />
+              ))}
+            </fieldset>
+          ))}
+          <fieldset className="flex flex-wrap items-center gap-1.5">
+            <legend className="text-xs font-bold">{lang === 'tr' ? 'Kampanya temaları' : 'Campaign themes'}</legend>
+            {ROOM_THEME_PRESETS.map((theme) => (
+              <button key={theme.id} type="button" disabled={!completedLevels.includes(theme.level)}
+                onClick={() => applyTheme(theme.wall, theme.floor)}
+                className="rounded-lg border border-[#c7b090] px-2 py-1 text-[11px] font-bold disabled:opacity-45">
+                {theme.name[lang]} {!completedLevels.includes(theme.level) && `· ${theme.level}`}
+              </button>
+            ))}
+          </fieldset>
+        </section>
+      )}
 
       {/* Inline confirmation guard when leaving or switching with unsaved edits or active placement */}
       {pendingAction && (
@@ -1617,6 +1725,28 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
           </div>
         )}
       </div>
+      {photo && (
+        <div role="dialog" aria-modal="true" aria-label={lang === 'tr' ? 'Oda fotoğrafı' : 'Room photo'}
+          className="absolute inset-0 z-[80] flex flex-col items-center justify-center gap-3 bg-[#30251c]/95 p-4 text-[#fffdf8]">
+          <img src={photo.url} alt={lang === 'tr' ? 'Odanın fotoğrafı' : 'Room photo'} className="min-h-0 max-h-[75%] max-w-full rounded-2xl object-contain" />
+          <div className="flex flex-wrap justify-center gap-2">
+            <a href={photo.url} download="tile-style-room.png" className="flex min-h-[40px] items-center gap-2 rounded-xl bg-[#3d7a55] px-4 text-sm font-bold">
+              <Download className="h-4 w-4" />{lang === 'tr' ? 'Fotoğrafı indir' : 'Download photo'}
+            </a>
+            {typeof navigator.share === 'function' && (
+              <button type="button" onClick={() => {
+                const file = new File([photo.blob], 'tile-style-room.png', { type: 'image/png' });
+                if (navigator.canShare?.({ files: [file] })) void navigator.share({ files: [file] }).catch(() => {});
+              }} className="min-h-[40px] rounded-xl border border-[#c7b090] px-4 text-sm font-bold">
+                {lang === 'tr' ? 'Paylaş' : 'Share'}
+              </button>
+            )}
+            <button type="button" onClick={() => setPhoto(null)} className="min-h-[40px] rounded-xl border border-[#c7b090] px-4 text-sm font-bold">
+              {lang === 'tr' ? 'Kapat' : 'Close'}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

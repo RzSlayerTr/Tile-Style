@@ -17,6 +17,19 @@ import type { PlacedFurnitureInstance, RoomLayoutState } from './freePlacementTy
 
 const LEGACY_PROGRESS_KEY = 'tile_and_style_progress_v1';
 
+test('room finishes survive a save and reload without changing older layouts', () => {
+  const storage = createMemoryStorageAdapter();
+  const room = { ...makeValidRoom('free_h1_living'), surfaces: { wall: 5, floor: 6 } };
+  assert.equal(saveFreeRoomLayout(room, { storage }).ok, true);
+  const loaded = loadFreeRoomLayout(room.roomId, { storage });
+  assert.equal(loaded.ok, true);
+  assert.deepEqual(loaded.layout?.surfaces, room.surfaces);
+
+  const legacy = makeValidRoom('free_h1_kitchen');
+  assert.equal(saveFreeRoomLayout(legacy, { storage }).ok, true);
+  assert.equal(loadFreeRoomLayout(legacy.roomId, { storage }).layout?.surfaces, undefined);
+});
+
 function makeValidRoom(
   roomId: string,
   items: PlacedFurnitureInstance[] = [],

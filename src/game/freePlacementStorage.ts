@@ -12,6 +12,7 @@ import {
   type ValidationIssue,
 } from './freePlacementEngine';
 import type { PlacedFurnitureInstance, RoomLayoutState } from './freePlacementTypes';
+import { validFinishIndex } from './freeRoomFinishes';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -247,6 +248,10 @@ function cloneCanonicalRoomLayout(layout: RoomLayoutState): RoomLayoutState {
     gridCols: layout.gridCols,
     gridRows: layout.gridRows,
     items: layout.items.map(cloneCanonicalInstance),
+    ...(layout.surfaces ? { surfaces: {
+      wall: validFinishIndex(layout.surfaces.wall, 'wall'),
+      floor: validFinishIndex(layout.surfaces.floor, 'floor'),
+    } } : {}),
     updatedAt: layout.updatedAt,
   };
 }

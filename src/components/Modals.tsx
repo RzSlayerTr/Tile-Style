@@ -43,7 +43,6 @@ import {
   ActiveSessionMode,
   BoosterInventory,
   GameMode,
-  HouseDef,
   Language,
   LevelDef,
 } from '../game/types';
@@ -1004,81 +1003,6 @@ export function ShopModal({
         </div>
 
         <p className="text-center text-[11px] font-semibold text-[#7A6756]">{t.earnTokensHint}</p>
-      </div>
-    </div>
-  );
-}
-
-interface HouseCompleteModalProps {
-  lang: Language;
-  house: HouseDef;
-  isFinalHouse: boolean;
-  onNextHouse: () => void;
-  onStayInHouse: () => void;
-  onOpenBeforeAfter?: () => void;
-}
-
-export function HouseCompleteModal({
-  lang,
-  house,
-  isFinalHouse,
-  onNextHouse,
-  onStayInHouse,
-  onOpenBeforeAfter,
-}: HouseCompleteModalProps) {
-  const t = getT(lang);
-
-  return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#2E2219]/62 safe-modal-pad overflow-y-auto anim-backdrop-in">
-      <div
-        role="dialog"
-        aria-label={t.houseComplete}
-        className="relative overflow-x-clip overflow-y-auto w-full max-w-[348px] max-h-full rounded-[28px] bg-[#FFFDF8] p-5 sm:p-6 text-center casa-panel anim-modal-pop"
-      >
-        <ConfettiOverlay />
-        <div className="relative z-10">
-          <div className="mx-auto mb-3 w-16 h-16 rounded-2xl bg-[#E5AA3C] border-[2px] border-[#754E14] text-white flex items-center justify-center shadow-[0_4px_0_#593A0C]">
-            <Trophy className="w-8 h-8" />
-          </div>
-          <h2 className="font-display text-2xl font-extrabold text-[#3A2F26] leading-tight">
-            {isFinalHouse ? t.masterDesigner : t.houseComplete}
-          </h2>
-          <p className="text-xs font-semibold text-[#75614F] mt-1.5 leading-relaxed">
-            {house.name[lang]} · +1 {t.hammer} · +1 {t.paintbrush} · {t.extraMoves} · +1{' '}
-            {t.shuffle}
-          </p>
-
-          <div className="flex flex-col gap-2.5 mt-5">
-            {onOpenBeforeAfter && (
-              <button
-                type="button"
-                data-testid="house-complete-before-after-btn"
-                onClick={onOpenBeforeAfter}
-                className="w-full h-11 px-4 rounded-[16px] casa-btn-cream text-[#3A2F26] font-display font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Sparkles className="w-4 h-4 text-[#4A805A]" />
-                {t.beforeAfterBtn}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onNextHouse}
-              className="w-full h-12 px-4 rounded-[18px] text-[#FFFDF8] font-display font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer casa-btn-sage"
-            >
-              {isFinalHouse ? t.continueDesigning : t.nextHouse}
-              <ArrowRight className="w-4 h-4" />
-            </button>
-            {!isFinalHouse && (
-              <button
-                type="button"
-                onClick={onStayInHouse}
-                className="w-full h-10 px-4 rounded-[14px] bg-[#EFE6D8] hover:bg-[#E2D4C0] text-[#594638] font-bold text-xs cursor-pointer"
-              >
-                {t.admireHouse}
-              </button>
-            )}
-          </div>
-        </div>
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Clock,
@@ -15,7 +15,7 @@ import {
   Trophy,
   X,
 } from 'lucide-react';
-import { GARDEN_MAP_BACKDROP, HOUSES, LEVELS, MAP_CHAPTERS, getHouseSlotIds } from '../game/catalog';
+import { GARDEN_MAP_BACKDROP, HOUSES, LEVELS, MAP_CHAPTERS } from '../game/catalog';
 import { getT } from '../game/i18n';
 import {
   MAX_MODE_STARS,
@@ -35,7 +35,6 @@ interface LevelMapModalProps {
   completedLevelIds: number[];
   levelStars: Record<number, number>;
   levelBestScores: Record<number, number>;
-  placedStyles: Record<string, number>;
   blueprintTokens: number;
   unclaimedChallengesCount?: number;
   onOpenChallenges?: () => void;
@@ -75,7 +74,6 @@ export function LevelMapModal({
   completedLevelIds,
   levelStars,
   levelBestScores,
-  placedStyles,
   blueprintTokens,
   unclaimedChallengesCount = 0,
   onOpenChallenges,
@@ -89,18 +87,13 @@ export function LevelMapModal({
 }: LevelMapModalProps) {
   const t = getT(lang);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const [visibleRange, setVisibleRange] = useState({ top: 0, bottom: 1600 });
   const completedSet = useMemo(() => new Set(completedLevelIds), [completedLevelIds]);
 
   const totalStarsEarned = useMemo(() => countModeEarnedStars(levelStars), [levelStars]);
   const maxStars = MAX_MODE_STARS;
 
-  // Overall garden/houses completion percentage
-  const allHouseSlots = useMemo(() => HOUSES.flatMap((h) => getHouseSlotIds(h.id)), []);
-  const totalPlaced = useMemo(
-    () => allHouseSlots.filter((id) => placedStyles[id] !== undefined).length,
-    [allHouseSlots, placedStyles]
-  );
-  const gardenPct = Math.round((totalPlaced / Math.max(1, allHouseSlots.length)) * 100);
+  const gardenPct = Math.round((completedSet.size / Math.max(1, LEVELS.length)) * 100);
 
   const totalHeight = TOP_PADDING + (LEVELS.length - 1) * STEP_SPACING + BOTTOM_PADDING;
 
@@ -195,8 +188,8 @@ export function LevelMapModal({
                 </span>
               </div>
               <div
-                title={`${t.gardenProgressLabel}: %${gardenPct}`}
-                aria-label={`${t.gardenProgressLabel}: %${gardenPct}`}
+                title={`${lang === 'tr' ? 'Bölüm ilerlemesi' : 'Level progress'}: %${gardenPct}`}
+                aria-label={`${lang === 'tr' ? 'Bölüm ilerlemesi' : 'Level progress'}: %${gardenPct}`}
                 className="inline-flex items-center gap-1 px-2.5 h-8 rounded-full bg-[#EAF3EC] border-[2px] border-[#37784E] shadow-[0_2.5px_0_rgba(36,82,53,0.3)] shrink-0"
               >
                 <Home className="w-3.5 h-3.5 text-[#37784E] shrink-0" />
@@ -296,6 +289,10 @@ export function LevelMapModal({
         {/* Scrollable Isometric Garden Estate Canvas with Winding Cobblestone Path */}
         <div
           ref={scrollContainerRef}
+          onScroll={(event) => {
+            const { scrollTop, clientHeight } = event.currentTarget;
+            setVisibleRange({ top: Math.max(0, scrollTop - 850), bottom: scrollTop + clientHeight + 850 });
+          }}
           className="relative flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain select-none"
         >
           <div className="relative w-full mx-auto" style={{ height: `${totalHeight}px` }}>
@@ -451,6 +448,7 @@ export function LevelMapModal({
             {/* Stepping-Stone Level Nodes (1–200) */}
             {LEVELS.map((def, idx) => {
               const coord = nodeCoords[idx];
+              if (coord.y < visibleRange.top || coord.y > visibleRange.bottom) return null;
               const unlocked = idx <= highestLevelUnlocked;
               const completed = completedSet.has(def.id);
               const isCurrent = idx === currentLevelIndex;

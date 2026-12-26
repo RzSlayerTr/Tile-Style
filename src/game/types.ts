@@ -297,7 +297,7 @@ export interface MapChapterDef {
 }
 
 export type AppScreen = 'title' | 'playing';
-export type ViewMode = 'puzzle' | 'home' | 'free_design';
+export type ViewMode = 'puzzle' | 'free_design';
 export type GameOutcome = 'playing' | 'won' | 'lost';
 export type GameMode = 'normal' | 'time_attack' | 'endless';
 export type ActiveSessionMode = GameMode | 'daily' | 'weekly' | 'bonus';

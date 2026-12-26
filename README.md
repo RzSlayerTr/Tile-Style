@@ -1,152 +1,37 @@
-# 🎮 Tile & Style
+# Tile & Style
 
-**Eşleştir, strateji geliştir ve hayalindeki evi tasarla!**
+Match-3 bulmacalarını serbest oda tasarımıyla birleştiren, mobil tarayıcılara uyumlu bir web oyunu.
 
-Tile & Style, klasik Match-3 bulmaca mekaniklerini yaratıcı ev dekorasyonuyla birleştiren bir mobil oyun projesidir.
+[Oyunu aç](https://tile-style.ai.studio/) · [GitHub deposu](https://github.com/RzSlayerTr/Tile-Style)
 
-Renkli taşları eşleştir, zorlu engelleri aş, yeni mekanikleri keşfet, ödüller kazan ve boş odaları kendi tarzına göre tasarla.
+## Nasıl oynanır?
 
-Proje; stratejik oynanış, dengeli bölüm tasarımı, görsel kalite ve keyifli bir oyuncu deneyimi hedeflenerek geliştirilmektedir.
+- Taşları eşleştirerek bölüm hedeflerini tamamla. Özel taşları, engelleri ve boss karşılaşmalarını keşfet.
+- Normal, Zamana Karşı ve Sonsuz modlarında ilerle. Günlük ve haftalık görevlerden ödüller kazan.
+- Kampanyada ilerledikçe yeni odaların ve mobilyaların kilidini aç.
+- Ev ekranında mobilyaları serbestçe yerleştir, taşı ve döndür. Duvar ve zemin kaplamalarını değiştir, oda fotoğrafını indir veya desteklenen cihazlarda paylaş.
+- Tasarım sırasında geri al ve yinele düğmelerini kullan. Masaüstünde Ctrl/Cmd+Z ile geri alabilir, Ctrl/Cmd+Shift+Z ile yineleyebilirsin.
 
----
+Türkçe ve İngilizce desteklenir. İlerleme ve oda tasarımları tarayıcının yerel depolamasına kaydedilir. Eski dekorasyon kayıtları, mevcut bir serbest tasarım kaydı yoksa uygun mobilyalarla mümkün olduğunca dönüştürülür. Eski stil seçenekleri birebir korunamayabilir.
 
-## ✨ Oyun Özellikleri
+## Yerel geliştirme
 
-### 🧩 Eşleştirme ve Bulmaca Sistemi
-- Hamle sınırına dayalı Match-3 oynanışı.
-- Özel taşlar ve güçlü taş kombinasyonları.
-- Farklı engeller ve bölüm mekanikleri.
-- Birbirinden farklı bölüm hedefleri.
-- Boss ve Mini-Boss karşılaşmaları.
-- Strateji ve planlama gerektiren bulmacalar.
-
-### 🏡 Ev Dekorasyonu
-- Birden fazla oda ve yaşam alanını dekore etme.
-- Farklı mobilyaların kilidini açma ve yerleştirme.
-- Mobilyalar için farklı stil ve renk seçenekleri.
-- Duvar ve zemin görünümlerini kişiselleştirme.
-- İzometrik perspektife sahip detaylı oda tasarımları.
-
-### 🎯 İlerleme ve Görevler
-- 200 bölümlük kampanya yapısı.
-- Yıldız tabanlı bölüm tamamlama sistemi.
-- Günlük ve haftalık görevler.
-- Başarım ve ödül sistemleri.
-- Güçlendiriciler ve oyun içi kaynaklar.
-- Normal ve Zamana Karşı oyun modları.
-
-### 📖 Etkileşimli Öğretici Sistemi
-- Yeni mekaniklerle ilk karşılaşmada eğitim.
-- Oyun tahtasıyla doğrudan bağlantılı etkileşimli öğreticiler.
-- Gerçek oyun içi görsellerle mekanik tanıtımı.
-- Oyuncuya uygulamalı öğrenme imkânı.
-- Türkçe ve İngilizce dil desteği.
-
-### ⚙️ Diğer Özellikler
-- Türkçe ve İngilizce dil desteği.
-- Yerel kayıt ve ilerleme sistemi.
-- Bölüm ilerlemesi ve ödül takibi.
-- Mobil ekranlara uyumlu arayüz.
-- Hareket azaltma desteği.
-
----
-
-## 🛠️ Kullanılan Teknolojiler
-
-| Teknoloji | Kullanım Alanı |
-|---|---|
-| React | Kullanıcı arayüzü ve bileşen yapısı |
-| TypeScript | Tip güvenli uygulama geliştirme |
-| Vite | Geliştirme ortamı ve derleme |
-| CSS | Görsel tasarım, animasyonlar ve uyumluluk |
-| LocalStorage | Yerel kayıt ve oyuncu ilerlemesi |
-
----
-
-## 🚀 Kurulum
-
-### Gereksinimler
-- Node.js
-- npm
-
-### 1. Depoyu klonlayın
-
-```bash
-git clone https://github.com/RzSlayerTr/Tile-Style.git
-```
-
-### 2. Proje klasörüne girin
-
-```bash
-cd Tile-Style
-```
-
-### 3. Bağımlılıkları yükleyin
+Node.js 22.12 veya üzeri ve npm gerekir.
 
 ```bash
 npm install
-```
-
-### 4. Geliştirme sunucusunu başlatın
-
-```bash
 npm run dev
 ```
 
-### 5. Üretim sürümünü oluşturun
+Geliştirme sunucusu varsayılan olarak 3000 numaralı bağlantı noktasında çalışır.
 
 ```bash
-npm run build
+npm run verify       # Tür denetimi, lint, testler ve üretim derlemesi
+npm test             # Oyun ve kayıt testleri
+npm run build        # dist/ üretim çıktısı
+npm run preview      # Üretim çıktısını yerelde önizle
 ```
 
----
+## Teknolojiler
 
-## 🧪 Test ve Kalite Kontrolü
-
-Proje geliştirme sürecinde farklı doğrulama yöntemleri kullanılmaktadır:
-
-- Oyun mekanikleri için birim testleri.
-- TypeScript tip kontrolleri.
-- ESLint kod kalite kontrolleri.
-- Üretim derlemesi testleri.
-- Tarayıcı üzerinden oynanış testleri.
-- Kayıt ve ilerleme sistemi kontrolleri.
-- Mobil ekran uyumluluğu testleri.
-
----
-
-## 🗺️ Geliştirme Yol Haritası
-
-Tile & Style aktif olarak geliştirilmektedir.
-
-Devam eden ve planlanan geliştirmeler:
-
-- Kampanya içeriğinin genişletilmesi.
-- Yeni bölüm mekanikleri ve zorlukların eklenmesi.
-- Mobilya konumlandırma sisteminin iyileştirilmesi.
-- Daha detaylı ev ve iç mekân tasarımları.
-- Oynanış ve bölüm zorluklarının dengelenmesi.
-- Öğretici sisteminin geliştirilmesi.
-- Performans ve cihaz uyumluluğunun iyileştirilmesi.
-
----
-
-## 📌 Proje Durumu
-
-<badge color="success">Aktif Geliştirme</badge>
-
-Tile & Style, bağımsız bir oyun geliştirme projesidir. Oynanış mekanikleri, bölüm içerikleri, görsel tasarım ve oyuncu deneyimi düzenli olarak geliştirilmektedir.
-
----
-
-## 👨‍💻 Geliştirici
-
-**Ramazan Altuntaş**
-
-Bağımsız Oyun Geliştiricisi • Yazar • İçerik Üreticisi
-
-- GitHub: [@RzSlayerTr](https://github.com/RzSlayerTr)
-
----
-
-*Yaratıcılık, strateji ve oyun geliştirme tutkusuyla hazırlanmıştır.*
+React, TypeScript, Vite ve Tailwind CSS kullanılır. Oyun kuralları, yerleştirme doğrulaması ve kayıt işlemleri `src/game` altında, arayüz bileşenleri `src/components` altında bulunur.

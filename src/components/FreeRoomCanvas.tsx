@@ -24,6 +24,7 @@ import type {
   RoomLayoutState,
 } from '../game/freePlacementTypes';
 import { getKenneyAssetById } from '../game/kenneyCatalog';
+import { ROOM_FINISHES, validFinishIndex } from '../game/freeRoomFinishes';
 import {
   getCachedKenneyAssetUrl,
   loadKenneyAssetUrl,
@@ -471,7 +472,7 @@ export const FreeRoomCanvas: React.FC<FreeRoomCanvasProps> = ({
         {/* Back-left wall (x = 0) */}
         <polygon
           points={pointsToSvgAttr(shell.backLeftWallPolygon)}
-          fill="#f4efe6"
+          fill={ROOM_FINISHES.wall[validFinishIndex(layout.surfaces?.wall, 'wall')].left}
           stroke="#c9bead"
           strokeWidth={1.5}
           strokeLinejoin="round"
@@ -479,7 +480,7 @@ export const FreeRoomCanvas: React.FC<FreeRoomCanvasProps> = ({
         {/* Back-right wall (z = 0) */}
         <polygon
           points={pointsToSvgAttr(shell.backRightWallPolygon)}
-          fill="#e7dfd1"
+          fill={ROOM_FINISHES.wall[validFinishIndex(layout.surfaces?.wall, 'wall')].right}
           stroke="#c9bead"
           strokeWidth={1.5}
           strokeLinejoin="round"
@@ -487,7 +488,7 @@ export const FreeRoomCanvas: React.FC<FreeRoomCanvasProps> = ({
         {/* Floor diamond */}
         <polygon
           points={pointsToSvgAttr(shell.floorPolygon)}
-          fill="#dfd2be"
+          fill={ROOM_FINISHES.floor[validFinishIndex(layout.surfaces?.floor, 'floor')].color}
           stroke="#b7a489"
           strokeWidth={1.5}
           strokeLinejoin="round"

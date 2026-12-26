@@ -141,5 +141,7 @@ export interface RoomLayoutState {
   gridCols: number;
   gridRows: number;
   items: PlacedFurnitureInstance[];
+  /** Optional finish indices. Older layouts use the default finishes. */
+  surfaces?: { wall: number; floor: number };
   updatedAt: number;
 }

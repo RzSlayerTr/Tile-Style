@@ -1,18 +1,16 @@
-import { memo, useState } from 'react';
+import { memo } from 'react';
 import {
   Clock,
   Gift,
   Globe,
   Home,
   Infinity as InfinityIcon,
-  Mail,
   Map,
   Play,
   Settings,
   ShoppingBag,
   Star,
   Trophy,
-  X,
 } from 'lucide-react';
 import { HERO_BACKDROP_IMAGE } from '../game/catalog';
 import { formatStr, getT } from '../game/i18n';
@@ -26,12 +24,10 @@ interface TitleScreenProps {
   hasProgress: boolean;
   totalStars: number;
   maxStars: number;
-  blueprintTokens: number;
-  unplacedCount?: number;
   currentHouseName: string;
   currentRoomName: string;
-  currentHouseFurnished: number;
-  currentHouseTotal: number;
+  unlockedFurnitureCount: number;
+  totalFurnitureCount: number;
   currentLevelNumber: number;
   endlessBestScore: number;
   endlessRunCount: number;
@@ -69,12 +65,10 @@ export const TitleScreen = memo(function TitleScreen({
   hasProgress,
   totalStars,
   maxStars,
-  blueprintTokens,
-  unplacedCount = 0,
   currentHouseName,
   currentRoomName,
-  currentHouseFurnished,
-  currentHouseTotal,
+  unlockedFurnitureCount,
+  totalFurnitureCount,
   currentLevelNumber,
   endlessBestScore,
   endlessRunCount,
@@ -91,10 +85,8 @@ export const TitleScreen = memo(function TitleScreen({
   onOpenSettings,
 }: TitleScreenProps) {
   const t = getT(lang);
-  const [inboxOpen, setInboxOpen] = useState(false);
 
-  const housePct = Math.round((currentHouseFurnished / Math.max(1, currentHouseTotal)) * 100);
-  const inboxCount = unplacedCount + blueprintTokens;
+  const collectionPct = Math.round((unlockedFurnitureCount / Math.max(1, totalFurnitureCount)) * 100);
 
   return (
     <div
@@ -168,21 +160,6 @@ export const TitleScreen = memo(function TitleScreen({
               {totalStars}/{maxStars}
             </span>
           </div>
-
-          {/* Mail / Inbox Pill */}
-          <button
-            type="button"
-            data-testid="hero-inbox-btn"
-            aria-label={`${t.myHome} (${inboxCount})`}
-            aria-expanded={inboxOpen}
-            onClick={() => setInboxOpen((prev) => !prev)}
-            className="h-[32px] px-2 sm:h-[34px] sm:px-2.5 rounded-full bg-gradient-to-b from-[#FFFDF7] to-[#F3E1C4] hover:brightness-102 border-[2px] border-[#8D5A36] shadow-[0_3px_0_#6B4122,0_5px_12px_rgba(62,38,18,0.22),inset_0_2px_0_rgba(255,255,255,0.88)] flex items-center gap-1 cursor-pointer active:translate-y-[1px] shrink-0"
-          >
-            <Mail className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#8B572E] stroke-[2.2]" />
-            <span className="font-display text-[11.5px] sm:text-[13px] font-black text-[#4B2B14] tabular-nums">
-              {inboxCount}
-            </span>
-          </button>
 
           {/* Challenges & Events Trophy Pill */}
           {onOpenChallenges && (
@@ -259,57 +236,6 @@ export const TitleScreen = memo(function TitleScreen({
           </button>
         </div>
 
-        {/* Lightweight Main Menu Inbox Popover */}
-        {inboxOpen && (
-          <div
-            role="region"
-            aria-label={t.myHome}
-            className="absolute top-full mt-2 left-[max(0.875rem,env(safe-area-inset-left))] right-[max(0.875rem,env(safe-area-inset-right))] z-30 rounded-[20px] bg-gradient-to-b from-[#FFFDF8] to-[#F4E3C8] border-[2.5px] border-[#8D5A36] shadow-[0_10px_28px_rgba(52,32,14,0.34)] p-3.5 anim-modal-pop"
-          >
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <div className="flex items-center gap-1.5 font-display text-xs font-black text-[#4B2B14]">
-                <Mail className="w-4 h-4 text-[#8B572E]" />
-                <span>{t.inboxTitle}</span>
-              </div>
-              <button
-                type="button"
-                aria-label={t.cancel}
-                onClick={() => setInboxOpen(false)}
-                className="w-6 h-6 rounded-full bg-[#E6D2B5] hover:bg-[#D8BE9A] text-[#4B2B14] flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            <div className="space-y-1.5 text-xs font-bold text-[#5A3A20]">
-              <div className="flex items-center justify-between gap-2 rounded-xl bg-[#FFFDF8]/80 px-2.5 py-2 border border-[#D9C09D]">
-                <span>{formatStr(t.inboxUnplaced, { n: unplacedCount })}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInboxOpen(false);
-                    onOpenHome();
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-[#3D7A55] text-white text-[11px] font-display font-extrabold cursor-pointer"
-                >
-                  {t.myHome}
-                </button>
-              </div>
-              <div className="flex items-center justify-between gap-2 rounded-xl bg-[#FFFDF8]/80 px-2.5 py-2 border border-[#D9C09D]">
-                <span>{formatStr(t.inboxTokens, { n: blueprintTokens })}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInboxOpen(false);
-                    onOpenShop();
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-[#3478D6] text-white text-[11px] font-display font-extrabold cursor-pointer"
-                >
-                  {t.shop}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Upper-Center: Glossy 3D Logo + Subtitle + Room Progress Card */}
@@ -365,15 +291,15 @@ export const TitleScreen = memo(function TitleScreen({
               <div className="font-display text-[13px] font-black text-[#472913] truncate leading-tight">
                 {currentHouseName}: {currentRoomName}
               </div>
-              <div className="flex items-center gap-2 mt-1">
+              <div className="flex items-center gap-2 mt-1" aria-label={lang === 'tr' ? 'Açılan mobilyalar' : 'Unlocked furniture'}>
                 <div className="flex-1 h-2.5 rounded-full bg-[#DFC8A6] border border-[#B99268] overflow-hidden shadow-[inset_0_1px_2px_rgba(74,46,20,0.2)]">
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-[#9EE45B] via-[#66C749] to-[#3B9642] transition-all duration-300"
-                    style={{ width: `${housePct}%` }}
+                    style={{ width: `${collectionPct}%` }}
                   />
                 </div>
                 <span className="font-display text-[12px] font-black text-[#4F6E32] tabular-nums leading-none shrink-0">
-                  {currentHouseFurnished}/{currentHouseTotal}
+                  {unlockedFurnitureCount}/{totalFurnitureCount}
                 </span>
               </div>
             </div>
