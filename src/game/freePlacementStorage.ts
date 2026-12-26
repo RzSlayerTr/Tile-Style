@@ -13,6 +13,7 @@ import {
 } from './freePlacementEngine';
 import type { PlacedFurnitureInstance, RoomLayoutState } from './freePlacementTypes';
 import { validFinishIndex } from './freeRoomFinishes';
+import { isFurnitureTone } from './furnitureTones';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -238,6 +239,7 @@ function cloneCanonicalInstance(item: PlacedFurnitureInstance): PlacedFurnitureI
   if (item.parentInstanceId !== undefined) {
     cloned.parentInstanceId = item.parentInstanceId;
   }
+  if (isFurnitureTone(item.tone)) cloned.tone = item.tone;
   return cloned;
 }
 
@@ -328,6 +330,9 @@ function validateRoomMetadata(room: RoomLayoutState): FreePlacementStorageError 
         roomId: room.roomId,
         message: `Room "${room.roomId}" contains a malformed furniture item entry.`,
       };
+    }
+    if (item.tone !== undefined && !isFurnitureTone(item.tone)) {
+      return { code: 'INVALID_LAYOUT', roomId: room.roomId, message: 'Invalid furniture tone.' };
     }
     if (typeof item.addedAt !== 'number' || !Number.isFinite(item.addedAt)) {
       return {

@@ -14,7 +14,8 @@ import {
   WeeklyChallengeState,
 } from './types';
 
-const STORAGE_KEY = 'tile_and_style_progress_v1';
+export const PROGRESS_STORAGE_KEY = 'tile_and_style_progress_v1';
+const STORAGE_KEY = PROGRESS_STORAGE_KEY;
 const CORRUPT_BACKUP_KEY = 'tile_and_style_progress_corrupt_backup';
 const LEGACY_STORAGE_KEYS = ['casamatch_progress_v1'];
 const CURRENT_SCHEMA_VERSION = 8;
@@ -173,6 +174,7 @@ export function createDefaultProgress(): PersistedProgress {
     bonusLevelsCompleted: [],
     bonusBestScores: {},
     claimedMilestoneIds: [],
+    claimedDesignGoalIds: [],
     unlockedAchievementIds: [],
     completedTutorials: [],
     lifetimeStats: createDefaultLifetimeStats(),
@@ -974,6 +976,9 @@ export function migrateProgress(raw: unknown): PersistedProgress {
     bonusBestScores: sanitizeNumericMap(parsed.bonusBestScores),
     claimedMilestoneIds: Array.isArray(parsed.claimedMilestoneIds)
       ? parsed.claimedMilestoneIds.filter((s): s is string => typeof s === 'string')
+      : [],
+    claimedDesignGoalIds: Array.isArray(parsed.claimedDesignGoalIds)
+      ? Array.from(new Set(parsed.claimedDesignGoalIds.filter((s): s is string => typeof s === 'string' && s.length <= 100)))
       : [],
     unlockedAchievementIds: Array.isArray(parsed.unlockedAchievementIds)
       ? parsed.unlockedAchievementIds.filter((s): s is string => typeof s === 'string')

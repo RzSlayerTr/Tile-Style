@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Save,
   Sparkles,
+  Target,
   Undo2,
   Redo2,
   WandSparkles,
@@ -61,7 +62,7 @@ import {
   type LockedFreeRoomInfo,
   type UnsupportedFreeRoomInfo,
 } from '../game/freePlacementIntegration';
-import type { RoomLayoutState } from '../game/freePlacementTypes';
+import type { FurnitureTone, RoomLayoutState } from '../game/freePlacementTypes';
 import { EMPTY_LAYOUT_HISTORY, recordLayout, redoLayout, undoLayout, type LayoutHistory } from '../game/freePlacementHistory';
 import { ROOM_FINISHES, ROOM_THEME_PRESETS, validFinishIndex } from '../game/freeRoomFinishes';
 import { renderRoomPhoto } from './roomPhoto';
@@ -77,6 +78,7 @@ import { PlacementActionBar } from './PlacementActionBar';
 import { RoomTemplatesModal } from './RoomTemplatesModal';
 import { RoomCameraControls } from './RoomCameraControls';
 import { RoomArrangementModal } from './RoomArrangementModal';
+import { RoomDesignGoalsModal } from './RoomDesignGoalsModal';
 import { DEFAULT_ROOM_CAMERA, screenToRoomFloor, visibleWallSides } from '../game/roomCamera';
 
 function getDefaultLayoutForRoom(roomId: string): RoomLayoutState {
@@ -109,6 +111,10 @@ export interface FreeRoomEditorProps {
   rooms?: readonly EditorRoomPreset[];
   /** Optional starting room ID when entering from the main application. */
   initialRoomId?: string;
+  /** Newly earned furniture to place when entering from a level reward. */
+  initialAssetId?: string;
+  claimedDesignGoalIds?: readonly string[];
+  onClaimDesignGoal?: (id: string, layout: RoomLayoutState) => void;
   /** Explicit monotonic revision bumped by full-game reset so live editor state resyncs cleanly. */
   resetRevision?: number;
   /** Optional factory producing the default layout for a given room ID. */
@@ -144,6 +150,9 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
   modeSwitchSlot,
   rooms,
   initialRoomId,
+  initialAssetId,
+  claimedDesignGoalIds = [],
+  onClaimDesignGoal,
   resetRevision = 0,
   defaultLayoutFactory,
   lockedRooms,
@@ -203,13 +212,17 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
   );
 
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null);
-  const [placingAssetId, setPlacingAssetId] = useState<string | null>(null);
+  const [placingAssetId, setPlacingAssetId] = useState<string | null>(() =>
+    initialAssetId && getKenneyAssetById(initialAssetId) &&
+      (!unlockedAssetIds || unlockedAssetIds.has(initialAssetId)) ? initialAssetId : null
+  );
   const [preview, setPreview] = useState<ActivePlacementPreview | null>(null);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [showGuides, setShowGuides] = useState<boolean>(false);
   const [finishesOpen, setFinishesOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [arrangementOpen, setArrangementOpen] = useState(false);
+  const [goalsOpen, setGoalsOpen] = useState(false);
   const [finePlacement, setFinePlacement] = useState(false);
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   const [camera, setCamera] = useState(DEFAULT_ROOM_CAMERA);
@@ -397,6 +410,16 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
     setPreview(null);
     saveLayoutIfAllowed(result.layout, false);
   }, [saveLayoutIfAllowed]);
+
+  const handleToneChange = useCallback((tone: FurnitureTone) => {
+    const current = layoutRef.current;
+    const item = current.items.find((entry) => entry.instanceId === selectedInstanceId);
+    if (!item || (item.tone ?? 'natural') === tone) return;
+    const next = { ...current, updatedAt: Date.now(), items: current.items.map((entry) =>
+      entry.instanceId === item.instanceId ? { ...entry, tone } : entry) };
+    setLayout(next);
+    saveLayoutIfAllowed(next);
+  }, [selectedInstanceId, saveLayoutIfAllowed]);
 
   const handleFinish = useCallback((kind: 'wall' | 'floor', index: number) => {
     const current = layoutRef.current;
@@ -1389,6 +1412,12 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
               className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-xl border border-[#c7b090] bg-[#fffdf8] disabled:opacity-40">
               <WandSparkles className="h-4 w-4" aria-hidden="true" />
             </button>
+            {onClaimDesignGoal && <button type="button" onClick={() => setGoalsOpen(true)}
+              disabled={isDragging || Boolean(placingAssetId)} aria-label={lang === 'tr' ? 'Tasarım görevleri' : 'Design goals'}
+              title={lang === 'tr' ? 'Tasarım görevleri' : 'Design goals'}
+              className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-xl border border-[#c7b090] bg-[#fffdf8] disabled:opacity-40">
+              <Target className="h-4 w-4" aria-hidden="true" />
+            </button>}
             <button type="button" onClick={() => setFinePlacement((fine) => !fine)}
               aria-pressed={finePlacement}
               aria-label={lang === 'tr' ? 'Hassas yerleşim' : 'Fine placement'}
@@ -1781,6 +1810,7 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
                   onRotateCW={() => handleRotate('cw')}
                   onDuplicate={() => { if (selectedAsset) handleSelectInventoryItem(selectedAsset.id); }}
                   onAdjustWallHeight={handleWallHeight}
+                  onToneChange={handleToneChange}
                   onRemove={handleRemove}
                   onDeselect={() => setSelectedInstanceId(null)}
                   onCancelPlacement={() => {
@@ -1847,6 +1877,8 @@ export const FreeRoomEditor: React.FC<FreeRoomEditorProps> = ({
           </div>
         )}
       </div>
+      {goalsOpen && onClaimDesignGoal && <RoomDesignGoalsModal layout={layout} lang={lang} claimed={claimedDesignGoalIds}
+        canClaim={canPersist && !hasUnsavedChanges && !isPlacingOrDragging} onClose={() => setGoalsOpen(false)} onClaim={onClaimDesignGoal} />}
       {arrangementOpen && <RoomArrangementModal layout={layout} lang={lang} onClose={() => setArrangementOpen(false)}
         onApply={(next) => {
           setLayout(next); setSelectedInstanceId(null); setPreview(null); setArrangementOpen(false);

@@ -24,9 +24,11 @@ export async function renderRoomPhoto(host: HTMLElement): Promise<Blob> {
     context.drawImage(image, 0, 0, width, height);
     for (const sprite of sprites.querySelectorAll('img')) {
       await sprite.decode();
+      context.filter = sprite.style.filter || 'none';
       context.drawImage(sprite, parseFloat(sprite.style.left), parseFloat(sprite.style.top),
         parseFloat(sprite.style.width), parseFloat(sprite.style.height));
     }
+    context.filter = 'none';
     return await new Promise<Blob>((resolve, reject) => canvas.toBlob(
       (blob) => blob ? resolve(blob) : reject(new Error('Image export failed')), 'image/png'
     ));

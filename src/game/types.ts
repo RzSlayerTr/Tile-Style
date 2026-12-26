@@ -395,6 +395,7 @@ export interface PersistedProgress {
   bonusLevelsCompleted: number[];
   bonusBestScores: Record<number, number>;
   claimedMilestoneIds: string[];
+  claimedDesignGoalIds: string[];
   unlockedAchievementIds: string[];
   completedTutorials: string[];
   lifetimeStats: LifetimeStats;

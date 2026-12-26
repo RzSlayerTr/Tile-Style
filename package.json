@@ -12,6 +12,7 @@
     "lint": "node scripts/verify.mjs types && node scripts/verify.mjs lint",
     "lint:fix": "node node_modules/eslint/bin/eslint.js --no-config-lookup --config eslint.config.js src vite.config.ts eslint.config.js --fix",
     "test": "node scripts/verify.mjs tests",
+    "audit:intro": "node --import tsx scripts/audit-intro.mjs",
     "verify": "node scripts/verify.mjs",
     "format": "node node_modules/prettier/bin/prettier.cjs --write .",
     "format:check": "node node_modules/prettier/bin/prettier.cjs --check ."

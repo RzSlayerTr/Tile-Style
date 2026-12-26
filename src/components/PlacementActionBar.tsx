@@ -9,6 +9,8 @@ import type {
   PlacementLayer,
 } from '../game/freePlacementTypes';
 import type { Language } from '../game/types';
+import { canCustomizeFurniture, FURNITURE_TONES, TONE_LABELS } from '../game/furnitureTones';
+import type { FurnitureTone } from '../game/freePlacementTypes';
 import {
   getCachedKenneyAssetUrl,
   loadKenneyAssetUrl,
@@ -89,6 +91,7 @@ export interface PlacementActionBarProps {
   onRemove: () => void;
   onDeselect: () => void;
   onCancelPlacement: () => void;
+  onToneChange?: (tone: FurnitureTone) => void;
 }
 
 export const PlacementActionBar: React.FC<PlacementActionBarProps> = ({
@@ -108,6 +111,7 @@ export const PlacementActionBar: React.FC<PlacementActionBarProps> = ({
   onRemove,
   onDeselect,
   onCancelPlacement,
+  onToneChange,
 }) => {
   if (placingAsset) {
     return (
@@ -228,6 +232,13 @@ export const PlacementActionBar: React.FC<PlacementActionBarProps> = ({
         </div>
       </div>
 
+      {onToneChange && canCustomizeFurniture(selectedAsset) && <div role="group" aria-label={lang === 'tr' ? 'Mobilya tonu' : 'Furniture tone'} className="flex flex-wrap gap-1">
+        {FURNITURE_TONES.map((tone) => <button key={tone} type="button" onClick={() => onToneChange(tone)}
+          aria-pressed={(selectedInstance.tone ?? 'natural') === tone}
+          className="min-h-8 rounded-lg border border-[#c7b090] px-2 text-xs font-bold aria-pressed:bg-[#3d7a55] aria-pressed:text-white">
+          {TONE_LABELS[tone][lang]}
+        </button>)}
+      </div>}
       <div className="flex flex-wrap items-center justify-end gap-1.5">
         {selectedAsset.layer === 'wall' && ([-0.2, 0.2] as const).map((delta) => (
           <button key={delta} type="button" onClick={() => onAdjustWallHeight(delta)}

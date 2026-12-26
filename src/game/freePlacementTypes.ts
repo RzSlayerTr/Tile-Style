@@ -116,6 +116,7 @@ export interface KenneyAssetDef {
 }
 
 /** Single placed instance inside a room's free-placement layout (supports multi-instance). */
+export type FurnitureTone = 'natural' | 'warm' | 'cool' | 'sage';
 export interface PlacedFurnitureInstance {
   /** Unique per-instance key (allows placing multiple identical chairs/lamps/plants). */
   instanceId: string;
@@ -123,6 +124,8 @@ export interface PlacedFurnitureInstance {
   assetId: string;
   /** Active facing direction (must be in the asset's `availableDirections`). */
   direction: KenneyDirection;
+  /** Optional visual tint for supported furniture. */
+  tone?: FurnitureTone;
   /** Logical X coordinate in tile units (continuous or snapped). */
   x: number;
   /** Logical Z coordinate in tile units (continuous or snapped). */

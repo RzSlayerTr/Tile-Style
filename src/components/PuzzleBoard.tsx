@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, Hammer, Package, Paintbrush, Sparkles } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Hammer, Lightbulb, Package, Paintbrush, Sparkles } from 'lucide-react';
 import { gameAudio } from '../game/audio';
 import { BossSignatureDef, applyBossPulse } from '../game/bossMechanics';
 import { GEM_META, getFurnitureById } from '../game/catalog';
@@ -62,6 +62,7 @@ import {
   computeDropOffsetPct,
   computeFallDropDuration,
   computeTileStaggerMs,
+  getParticleBudget,
 } from '../game/motion';
 
 export interface TutorialBoardEvent {
@@ -243,6 +244,7 @@ export function PuzzleBoard({
     id: number;
     fusion: ElementalFusionResult;
   } | null>(null);
+  const [cascadeNotice, setCascadeNotice] = useState<{ id: number; depth: number } | null>(null);
 
   const busyRef = useRef(false);
   const runEpochRef = useRef(0);
@@ -415,6 +417,9 @@ export function PuzzleBoard({
     (keys: Set<string>, colorOverride?: string) => {
       const boardEl = boardRef.current;
       if (!boardEl) return;
+      const budget = getParticleBudget(window.matchMedia?.('(pointer: coarse)').matches ?? false,
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
+      if (!budget.maxParticles) return;
       const rect = boardEl.getBoundingClientRect();
       const cellW = rect.width / level.cols;
       const cellH = rect.height / level.rows;
@@ -422,14 +427,14 @@ export function PuzzleBoard({
 
       let count = 0;
       for (const k of keys) {
-        if (count >= MOTION_CAPS.maxClearCellsForParticles) break;
+        if (count >= budget.maxCells) break;
         const { row, col } = parseCellKey(k);
         const tile = gridRef.current[row]?.[col];
         const baseColor = colorOverride ?? (tile ? GEM_META[tile.color].color : MOTION_PALETTE.sparkGold);
         const cx = (col + 0.5) * cellW;
         const cy = (row + 0.5) * cellH;
         const perTile =
-          keys.size > 8 ? MOTION_CAPS.maxParticlesPerTileLarge : MOTION_CAPS.maxParticlesPerTile;
+          keys.size > 8 ? budget.largePerTile : budget.perTile;
         for (let i = 0; i < perTile; i++) {
           const angle = (Math.PI * 2 * i) / perTile + Math.random() * 0.6;
           const dist = 18 + Math.random() * 30;
@@ -449,7 +454,7 @@ export function PuzzleBoard({
       }
 
       setParticles((prev) =>
-        [...prev, ...created].slice(-MOTION_CAPS.maxParticles)
+        [...prev, ...created].slice(-budget.maxParticles)
       );
       const ids = new Set(created.map((p) => p.id));
       scheduleTimeout(() => {
@@ -814,6 +819,11 @@ export function PuzzleBoard({
 
         matchedThisTurn = true;
         comboDepth++;
+        if (comboDepth >= 3) {
+          const id = fxIdCounter++;
+          setCascadeNotice({ id, depth: comboDepth });
+          scheduleTimeout(() => setCascadeNotice((current) => current?.id === id ? null : current), 700);
+        }
         const seedKeys = new Set<string>();
         const spawns: Array<{ coord: CellCoord; color: GemColor; special: SpecialType }> = [];
         let maxMatchSize = 0;
@@ -1862,6 +1872,9 @@ export function PuzzleBoard({
         }}
       >
         <GemTileDefs />
+        {cascadeNotice && !fusionOverlay && <div role="status" className="pointer-events-none absolute left-1/2 top-2 z-40 -translate-x-1/2 rounded-full border border-[#a87537] bg-[#fff4d7]/95 px-3 py-1 text-xs font-extrabold text-[#78440f] shadow-md">
+          {lang === 'tr' ? 'Zincir' : 'Cascade'} ×{cascadeNotice.depth}
+        </div>}
 
         {/* Subtle inner oak chamfer ring */}
         <span
@@ -2431,6 +2444,14 @@ export function PuzzleBoard({
           </div>
         )}
       </div>
+      {!tutorialFocus && <button type="button" disabled={disabled || hammerActive || paintbrushActive}
+        onClick={() => {
+          if (busyRef.current) return;
+          const move = findValidMove(gridRef.current, buildBlockedSet(holeSet, stonesRef.current));
+          if (move) setHintKeys(new Set(move.map((p) => cellKey(p.row, p.col))));
+        }} className="mt-2 flex min-h-9 items-center gap-1.5 self-end rounded-xl border border-[#c5a77e] bg-[#fff7e6] px-3 text-xs font-bold text-[#694320] disabled:opacity-40">
+        <Lightbulb className="h-4 w-4" />{lang === 'tr' ? 'Hamle ipucu' : 'Move hint'}
+      </button>}
     </div>
   );
 }

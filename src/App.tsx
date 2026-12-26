@@ -130,6 +130,7 @@ import {
 } from './game/freePlacementNotifications';
 import { createFreeHomeLayout, getAvailableFreeHomeMappings, getFreeHomeRooms, legacyHomeRoomId, resolveFreeHomeRoom } from './game/freeHomeRooms';
 import { FURNITURE_ASSET_CATALOG } from './game/kenneyCatalog';
+import type { RoomLayoutState } from './game/freePlacementTypes';
 import {
   deriveUnlockedFurnitureIds,
   type NewlyUnlockedFurnitureItem,
@@ -234,6 +235,7 @@ export default function App() {
   const [screen, setScreen] = useState<AppScreen>(shouldAutostart ? 'playing' : 'title');
   const [viewMode, setViewMode] = useState<ViewMode>('puzzle');
   const [freeDesignInitialRoomId, setFreeDesignInitialRoomId] = useState<string>('free_h1_living');
+  const [freeDesignInitialAssetId, setFreeDesignInitialAssetId] = useState<string | undefined>();
   const [freeDesignResetRevision, setFreeDesignResetRevision] = useState<number>(0);
   const [activeLevelIdx, setActiveLevelIdx] = useState<number>(() =>
     Math.max(0, getModeProgress(initialProgress, initialProgress.preferredMode).currentLevel - 1)
@@ -362,6 +364,7 @@ export default function App() {
   const [chargedElements, setChargedElements] = useState<ElementType[]>([]);
   const [tokensThisLevel, setTokensThisLevel] = useState<number>(0);
   const [discoveredThisLevel, setDiscoveredThisLevel] = useState<string[]>([]);
+  const [earnedAssetIds, setEarnedAssetIds] = useState<string[]>([]);
   const [outcome, setOutcome] = useState<GameOutcome>('playing');
 
   const outcomeRef = useRef<GameOutcome>('playing');
@@ -719,6 +722,10 @@ export default function App() {
       hasNewUnlocks: detected.newlyUnlockedFurniture.length > 0 || newlyUnlockedRooms.length > 0 };
     if (!transition.hasNewUnlocks) return;
 
+    if (outcomeRef.current === 'won' && sessionModeRef.current === 'normal') {
+      setEarnedAssetIds(transition.newlyUnlockedFurniture.map((item) => item.assetId));
+    }
+
     for (const item of transition.newlyUnlockedFurniture) {
       notifiedFurnitureIdsRef.current.add(item.assetId);
     }
@@ -872,6 +879,7 @@ export default function App() {
     setChargedElements([]);
     setTokensThisLevel(0);
     setDiscoveredThisLevel([]);
+    setEarnedAssetIds([]);
     outcomeRef.current = 'playing';
     setOutcome('playing');
     resetTutorialState();
@@ -940,6 +948,7 @@ export default function App() {
       setChargedElements([]);
       setTokensThisLevel(0);
       setDiscoveredThisLevel([]);
+      setEarnedAssetIds([]);
       outcomeRef.current = 'playing';
       setOutcome('playing');
       resetTutorialState();
@@ -1004,6 +1013,7 @@ export default function App() {
     setChargedElements([]);
     setTokensThisLevel(0);
     setDiscoveredThisLevel([]);
+    setEarnedAssetIds([]);
     outcomeRef.current = 'playing';
     setOutcome('playing');
     resetTutorialState();
@@ -2421,17 +2431,23 @@ export default function App() {
     setActiveRoomId(legacyId);
     setProgress((prev) => ({ ...prev, currentHouseIndex: house.index, currentRoomId: legacyId }));
   }, []);
-  const handleOpenFreeDesign = useCallback((preferredLegacyRoomId?: string) => {
+  const handleOpenFreeDesign = useCallback((preferredLegacyRoomId?: string, assetId?: string) => {
     setActiveModal({ type: 'none' });
     if (screen === 'playing' && viewMode === 'free_design' && !preferredLegacyRoomId) return;
     const target = resolveFreeHomeRoom(preferredLegacyRoomId ?? activeRoomId, freeHomeRooms.available);
     handleFreeRoomChange(target);
     setFreeDesignInitialRoomId(target);
+    setFreeDesignInitialAssetId(assetId);
     setScreen('playing');
     setViewMode('free_design');
   }, [activeRoomId, freeHomeRooms.available, handleFreeRoomChange, screen, viewMode]);
 
   const isFreeDesignOpen = screen === 'playing' && viewMode === 'free_design';
+  const handleClaimDesignGoal = useCallback((id: string, layout: RoomLayoutState) => {
+    void import('./game/roomDesignGoals').then(({ claimRoomDesignGoal }) => {
+      setProgress((prev) => claimRoomDesignGoal(prev, layout, id));
+    }).catch(() => showToast(lang === 'tr' ? 'Görev ödülü yüklenemedi. Tekrar dene.' : 'Could not load the reward. Try again.'));
+  }, [lang, showToast]);
 
   return (
     <div className="app-shell-viewport flex items-center justify-center bg-gradient-to-br from-[#DED2BF] via-[#ECE3D5] to-[#D9CBB5] sm:p-4">
@@ -3204,6 +3220,9 @@ export default function App() {
                   <LazyBoundary lang={lang} inline onClose={() => setViewMode('puzzle')}>
                     <FreeRoomEditor rooms={freeHomeRooms.available} lockedRooms={freeHomeRooms.locked}
                       initialRoomId={freeDesignInitialRoomId} resetRevision={freeDesignResetRevision}
+                      initialAssetId={freeDesignInitialAssetId}
+                      claimedDesignGoalIds={progress.claimedDesignGoalIds}
+                      onClaimDesignGoal={handleClaimDesignGoal}
                       defaultLayoutFactory={freeDesignDefaultFactory} lang={lang}
                       unlockedAssetIds={freeDesignUnlockedIds} onRoomChange={handleFreeRoomChange}
                       completedLevels={progress.normal.completedLevels}
@@ -3558,6 +3577,8 @@ export default function App() {
             timeLeft={secondsLeft}
             tokensGained={tokensThisLevel}
             discoveredFurnitureIds={discoveredThisLevel}
+            earnedAssetIds={earnedAssetIds}
+            onPlaceAsset={(id) => handleOpenFreeDesign(currentLevel.roomId, id)}
             hasMoreLevels={!isChallengeSession && activeLevelIdx < LEVELS.length - 1}
             onDecorate={() => {
               handleOpenFreeDesign(currentLevel.roomId);
@@ -3659,6 +3680,7 @@ export default function App() {
         {activeModal.type === 'settings' && (
           <SettingsModal
             lang={lang}
+            progress={progress}
             musicVolume={progress.musicVolume}
             sfxVolume={progress.sfxVolume}
             highScore={isEndlessMode ? progress.endlessBestScore : progress.highScore}

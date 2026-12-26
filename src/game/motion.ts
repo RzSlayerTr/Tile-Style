@@ -66,6 +66,14 @@ export const MOTION_CAPS = {
   maxDropCells: 4,
 } as const;
 
+/** Limit decorative work on touch devices and respect reduced-motion preferences. */
+export function getParticleBudget(coarsePointer: boolean, reducedMotion: boolean) {
+  return reducedMotion ? { maxParticles: 0, perTile: 0, largePerTile: 0, maxCells: 0 }
+    : coarsePointer ? { maxParticles: 20, perTile: 2, largePerTile: 2, maxCells: 10 }
+      : { maxParticles: MOTION_CAPS.maxParticles, perTile: MOTION_CAPS.maxParticlesPerTile,
+          largePerTile: MOTION_CAPS.maxParticlesPerTileLarge, maxCells: MOTION_CAPS.maxClearCellsForParticles };
+}
+
 /** Warm Scandinavian palette accents for particles and dust puffs (no neon glows). */
 export const MOTION_PALETTE = {
   sparkGold: '#F4C95D',

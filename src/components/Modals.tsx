@@ -1,4 +1,4 @@
-import { CSSProperties, useEffect, useRef, useState } from 'react';
+import { CSSProperties, lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   ArrowRight,
@@ -45,8 +45,13 @@ import {
   GameMode,
   Language,
   LevelDef,
+  PersistedProgress,
 } from '../game/types';
 import { FurnitureArt } from './FurnitureArt';
+import { getIntroAdvice } from '../game/introCoaching';
+
+const FurnitureRewardPreview = lazy(() => import('./FurnitureRewardPreview').then((m) => ({ default: m.FurnitureRewardPreview })));
+const SaveBackupControls = lazy(() => import('./SaveBackupControls').then((m) => ({ default: m.SaveBackupControls })));
 
 const CONFETTI_COLORS = ['#479469', '#4A7BC7', '#DC9A2E', '#D1604D', '#8A63B0', '#398F8F'];
 
@@ -113,6 +118,7 @@ export function PreLevelBriefModal({
   const timeAttackSec = getTimeAttackDuration(level);
   const difficulty = level.difficulty ?? 1;
   const bossSignature = getBossSignature(level);
+  const introAdvice = gameMode === 'normal' ? getIntroAdvice(level.id, lang) : null;
 
   return (
     <div
@@ -235,6 +241,11 @@ export function PreLevelBriefModal({
             );
           })}
         </div>
+
+        {introAdvice && <details className="mb-3 rounded-xl border border-[#b8cdb6] bg-[#eaf3ec] p-2 text-left text-xs text-[#2a5a3c]">
+          <summary className="cursor-pointer font-extrabold">{lang === 'tr' ? 'Bölüm ipucu' : 'Level tip'}</summary>
+          <p className="mt-1">{introAdvice}</p>
+        </details>}
 
         {bestScore > 0 && (
           <p className="text-[11px] font-bold text-[#3D7A55] mb-2 tabular-nums">
@@ -493,6 +504,8 @@ interface LevelWinModalProps {
   timeLeft: number;
   tokensGained: number;
   discoveredFurnitureIds: string[];
+  earnedAssetIds?: string[];
+  onPlaceAsset?: (id: string) => void;
   hasMoreLevels: boolean;
   onDecorate: () => void;
   onReplay: () => void;
@@ -517,6 +530,8 @@ export function LevelWinModal({
   timeLeft,
   tokensGained,
   discoveredFurnitureIds,
+  earnedAssetIds = [],
+  onPlaceAsset,
   hasMoreLevels,
   onDecorate,
   onReplay,
@@ -602,6 +617,14 @@ export function LevelWinModal({
           )}
 
           {/* Discovered furniture badges (Normal mode only) */}
+          {effectiveMode === 'normal' && earnedAssetIds.length > 0 && onPlaceAsset && (
+            <section className="mt-3 space-y-2" aria-label={lang === 'tr' ? 'Yeni mobilyalar' : 'New furniture'}>
+              <h3 className="text-sm font-extrabold text-[#49321e]">{lang === 'tr' ? 'Yeni mobilyaların' : 'Your new furniture'}</h3>
+              <Suspense fallback={<p className="text-xs">{lang === 'tr' ? 'Mobilyalar yükleniyor…' : 'Loading furniture…'}</p>}>
+                {earnedAssetIds.map((id) => <FurnitureRewardPreview key={id} assetId={id} lang={lang} onPlace={onPlaceAsset} />)}
+              </Suspense>
+            </section>
+          )}
           {effectiveMode === 'normal' && uniqueFurniture.length > 0 && (
             <div className="flex items-center justify-center flex-wrap gap-2 mt-3">
               {uniqueFurniture.map((furn) => (
@@ -1010,6 +1033,7 @@ export function ShopModal({
 
 interface SettingsModalProps {
   lang: Language;
+  progress: PersistedProgress;
   musicVolume: number;
   sfxVolume: number;
   highScore: number;
@@ -1026,6 +1050,7 @@ interface SettingsModalProps {
 
 export function SettingsModal({
   lang,
+  progress,
   musicVolume,
   sfxVolume,
   highScore,
@@ -1325,6 +1350,7 @@ export function SettingsModal({
             />
           </div>
 
+          <Suspense fallback={null}><SaveBackupControls lang={lang} progress={progress} /></Suspense>
           {onOpenMechanicGuide && (
             <button
               type="button"

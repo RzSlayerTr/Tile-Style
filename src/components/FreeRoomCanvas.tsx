@@ -27,6 +27,7 @@ import { getKenneyAssetById } from '../game/kenneyCatalog';
 import { ROOM_FINISHES, validFinishIndex } from '../game/freeRoomFinishes';
 import { cameraViewport, createViewedRoom, DEFAULT_ROOM_CAMERA, type RoomCamera } from '../game/roomCamera';
 import { useRoomCameraGestures } from './useRoomCameraGestures';
+import { furnitureToneFilter } from '../game/furnitureTones';
 import {
   getCachedKenneyAssetUrl,
   loadKenneyAssetUrl,
@@ -604,6 +605,7 @@ export const FreeRoomCanvas: React.FC<FreeRoomCanvasProps> = ({
                 height: rect.height,
                 imageRendering: 'auto',
                 opacity: isBeingMoved ? 0.28 : 1,
+                filter: furnitureToneFilter(inst.tone),
               }}
               onClick={
                 onSelectInstance && !onCanvasPointerDown
